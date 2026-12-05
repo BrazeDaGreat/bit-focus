@@ -54,6 +54,7 @@ const LIMITS: Record<keyof PomodoroSettings, Limits> = {
 
 interface PomodoroSettingsProps {
   className?: string;
+  timingsOnly?: boolean;
 }
 
 /** "90m" under two hours, "2h 10m" above. */
@@ -66,37 +67,29 @@ function humanMinutes(minutes: number): string {
 
 export default function PomodoroSettings({
   className,
+  timingsOnly = false,
 }: PomodoroSettingsProps): JSX.Element {
   const { state, setPomodoroSettings, resetCycle } = usePomoStatus();
   const settings = state.pomodoroSettings;
   const { autoStartBreaks, autoStartFocus, setPreference } = usePreferences();
 
-  // Local echo of the input so typing feels immediate; the store is the source
-  // of truth for what the timer actually runs.
-  const [draft, setDraft] = useState<PomodoroSettings>(settings);
-
   const activePreset = POMODORO_PRESETS.find(
     (p) =>
-      p.settings.focusDuration === draft.focusDuration &&
-      p.settings.breakDuration === draft.breakDuration &&
-      p.settings.longBreakDuration === draft.longBreakDuration
+      p.settings.focusDuration === settings.focusDuration &&
+      p.settings.breakDuration === settings.breakDuration &&
+      p.settings.longBreakDuration === settings.longBreakDuration
   );
-
-  const apply = (next: PomodoroSettings) => {
-    setDraft(next);
-    setPomodoroSettings(next);
-  };
 
   const set = (field: keyof PomodoroSettings, value: number) => {
     const { min, max } = LIMITS[field];
-    apply({ ...draft, [field]: Math.min(max, Math.max(min, Math.round(value))) });
+    setPomodoroSettings({ ...settings, [field]: Math.min(max, Math.max(min, Math.round(value))) });
   };
 
   // Steps land on the step grid, so a typed 7 goes to 10 or 5, and the
   // minimum of 1 climbs back to 5 rather than 6.
   const step = (field: keyof PomodoroSettings, direction: 1 | -1) => {
     const size = LIMITS[field].step;
-    const current = draft[field];
+    const current = settings[field];
     set(
       field,
       direction > 0
@@ -105,15 +98,8 @@ export default function PomodoroSettings({
     );
   };
 
-  const interval = draft.longBreakInterval;
-  const cycleMinutes =
-    interval * draft.focusDuration +
-    (interval - 1) * draft.breakDuration +
-    draft.longBreakDuration;
-  const position = cyclePosition(state);
-
-  return (
-    <div className={cn("flex flex-col gap-5", className)}>
+  const timings = (
+    <>
       {/* ── Presets ── */}
       <div>
         <div role="group" aria-label="Preset" className="flex items-center gap-0.5 rounded-xl bg-muted/60 p-1">
@@ -122,7 +108,7 @@ export default function PomodoroSettings({
             return (
               <button
                 key={preset.name}
-                onClick={() => apply({ ...draft, ...preset.settings })}
+                onClick={() => setPomodoroSettings({ ...settings, ...preset.settings })}
                 aria-pressed={active}
                 className={cn(
                   "flex flex-1 flex-col items-center gap-0.5 rounded-lg px-3 py-2 transition-colors",
@@ -160,7 +146,7 @@ export default function PomodoroSettings({
               Custom
             </span>
             <span className="font-mono text-[11px] text-muted-foreground">
-              {activePreset ? "—" : `${draft.focusDuration}/${draft.breakDuration}`}
+              {activePreset ? "—" : `${settings.focusDuration}/${settings.breakDuration}`}
             </span>
           </div>
         </div>
@@ -171,7 +157,7 @@ export default function PomodoroSettings({
         <Stepper
           label="Focus"
           icon={<GiTomato className="size-3.5 text-primary" />}
-          value={draft.focusDuration}
+          value={settings.focusDuration}
           unit="min"
           limits={LIMITS.focusDuration}
           onStep={(d) => step("focusDuration", d)}
@@ -180,7 +166,7 @@ export default function PomodoroSettings({
         <Stepper
           label="Break"
           icon={<FaCoffee className="size-3.5 text-(--chart-2)" />}
-          value={draft.breakDuration}
+          value={settings.breakDuration}
           unit="min"
           limits={LIMITS.breakDuration}
           onStep={(d) => step("breakDuration", d)}
@@ -189,7 +175,7 @@ export default function PomodoroSettings({
         <Stepper
           label="Long break"
           icon={<FaMugHot className="size-3.5 text-(--chart-2)" />}
-          value={draft.longBreakDuration}
+          value={settings.longBreakDuration}
           unit="min"
           limits={LIMITS.longBreakDuration}
           onStep={(d) => step("longBreakDuration", d)}
@@ -198,13 +184,28 @@ export default function PomodoroSettings({
         <Stepper
           label="Long break after"
           icon={<FaRepeat className="size-3.5 text-muted-foreground" />}
-          value={draft.longBreakInterval}
+          value={settings.longBreakInterval}
           unit="blocks"
           limits={LIMITS.longBreakInterval}
           onStep={(d) => step("longBreakInterval", d)}
           onSet={(v) => set("longBreakInterval", v)}
         />
       </div>
+    </>
+  );
+
+  if (timingsOnly) return <div className={cn("flex flex-col gap-4", className)}>{timings}</div>;
+
+  const interval = settings.longBreakInterval;
+  const cycleMinutes =
+    interval * settings.focusDuration +
+    (interval - 1) * settings.breakDuration +
+    settings.longBreakDuration;
+  const position = cyclePosition(state);
+
+  return (
+    <div className={cn("flex flex-col gap-5", className)}>
+      {timings}
 
       {/* ── What one cycle looks like ── */}
       <div className="rounded-xl bg-muted/40 p-4">
@@ -225,8 +226,8 @@ export default function PomodoroSettings({
           {Array.from({ length: interval }, (_, i) => (
             <CycleSegments
               key={i}
-              focus={draft.focusDuration}
-              rest={i === interval - 1 ? draft.longBreakDuration : draft.breakDuration}
+              focus={settings.focusDuration}
+              rest={i === interval - 1 ? settings.longBreakDuration : settings.breakDuration}
               long={i === interval - 1}
             />
           ))}
@@ -234,15 +235,15 @@ export default function PomodoroSettings({
         <p className="mt-2.5 text-xs text-muted-foreground">
           <span className="font-mono text-foreground">{interval}</span> ×{" "}
           <span className="font-mono text-foreground">
-            {draft.focusDuration}m
+            {settings.focusDuration}m
           </span>{" "}
           focus with{" "}
           <span className="font-mono text-foreground">
-            {draft.breakDuration}m
+            {settings.breakDuration}m
           </span>{" "}
           breaks, then a{" "}
           <span className="font-mono text-foreground">
-            {draft.longBreakDuration}m
+            {settings.longBreakDuration}m
           </span>{" "}
           long break — {humanMinutes(cycleMinutes)} per cycle.
         </p>
@@ -310,6 +311,7 @@ function Stepper({
 }): JSX.Element {
   const amount = limits.step === 1 ? `by 1` : `by ${limits.step} minutes`;
   const [text, setText] = useState<string | null>(null);
+  const restoreFocus = useRef(false);
   // Set while an edit closes, so a blur from the input unmounting doesn't save it again.
   const closing = useRef(false);
 
@@ -342,6 +344,12 @@ function Stepper({
         </StepButton>
         {text === null ? (
           <button
+            ref={(button) => {
+              if (button && restoreFocus.current) {
+                restoreFocus.current = false;
+                button.focus();
+              }
+            }}
             type="button"
             onClick={startEdit}
             title={`Type a ${label.toLowerCase()} value`}
@@ -366,12 +374,16 @@ function Stepper({
               onFocus={(e) => e.currentTarget.select()}
               onBlur={commit}
               onKeyDown={(e) => {
-                if (e.key === "Enter") commit();
-                else if (e.key === "Escape") {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  restoreFocus.current = true;
+                  commit();
+                } else if (e.key === "Escape") {
                   // Cancel the edit without closing the dialog around it.
                   e.preventDefault();
                   e.stopPropagation();
                   closing.current = true;
+                  restoreFocus.current = true;
                   setText(null);
                 }
               }}

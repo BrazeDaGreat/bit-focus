@@ -17,6 +17,7 @@
 "use client";
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { format } from "date-fns";
 import { Command, defaultFilter } from "cmdk";
 import { useRouter } from "next/navigation";
@@ -41,6 +42,7 @@ import { searchFocusHistory } from "@/lib/focus-search";
 import { useFocus } from "@/hooks/useFocus";
 import { isTaskOverdue, taskDeadline, type Task } from "@/lib/tasks";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
+import PomodoroSettings from "@/components/PomodoroSettings";
 import { useNotepad } from "@/hooks/useNotepad";
 import { useCommandPalette, useShortcutsDialog } from "@/hooks/useShortcuts";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
@@ -51,6 +53,7 @@ import { cn, formatClock } from "@/lib/utils";
 import { Kbd } from "@/components/ui/kbd";
 import { FaPause, FaPlay } from "react-icons/fa";
 import {
+  FaArrowLeft,
   FaArrowRight,
   FaBullseye,
   FaCalendarPlus,
@@ -88,6 +91,7 @@ const PAGES: { title: string; url: string; key?: string; feature?: FeatureKey }[
 export default function CommandPalette(): JSX.Element {
   const { paletteOpen, setPaletteOpen } = useCommandPalette();
   const [search, setSearch] = useState("");
+  const [editingTimings, setEditingTimings] = useState(false);
   const router = useRouter();
   const { setTheme, theme } = useTheme();
   const { state, start, pause, reset, extend, setMode, resetCycle, startTask } = usePomo();
@@ -155,7 +159,10 @@ export default function CommandPalette(): JSX.Element {
   }, [paletteOpen, featureToggles.notes, loadNotes]);
 
   useEffect(() => {
-    if (!paletteOpen) setSearch("");
+    if (!paletteOpen) {
+      setSearch("");
+      setEditingTimings(false);
+    }
   }, [paletteOpen]);
 
   /** Run an action, then close the palette. */
@@ -203,6 +210,11 @@ export default function CommandPalette(): JSX.Element {
   }, [activeTasks, projects, search]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setPaletteOpen(false);
+      return;
+    }
     if (e.key === "Enter" && e.shiftKey) {
       const selected = document.querySelector<HTMLElement>(
         '[cmdk-item][data-selected="true"], [cmdk-item][aria-selected="true"]'
@@ -227,10 +239,8 @@ export default function CommandPalette(): JSX.Element {
     trimmed.length <= 32 &&
     !savedTags.some((t) => t.t.toLowerCase() === trimmed.toLowerCase());
 
-  return (
-    <Command.Dialog
-      open={paletteOpen}
-      onOpenChange={setPaletteOpen}
+  const commands = !editingTimings && (
+    <Command
       onKeyDown={handleKeyDown}
       label="Command palette"
       filter={(value, query, keywords) => {
@@ -240,8 +250,6 @@ export default function CommandPalette(): JSX.Element {
         return matchesNoteSearch(value, query, keywords) ? 1 : 0;
       }}
       loop
-      overlayClassName="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in-0"
-      contentClassName="fixed left-1/2 top-[12vh] z-50 w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-2xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-[0.98] motion-safe:duration-150"
     >
       {/* Live timer strip */}
       <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
@@ -268,9 +276,9 @@ export default function CommandPalette(): JSX.Element {
       <div className="flex items-center gap-2.5 border-b px-4">
         <FaMagnifyingGlass className="size-3.5 shrink-0 text-muted-foreground" />
         <Command.Input
+          autoFocus
           value={search}
           onValueChange={setSearch}
-          onKeyDown={handleKeyDown}
           placeholder="Type a command or plan “Study tomorrow 2-4pm”…"
           className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
@@ -327,6 +335,13 @@ export default function CommandPalette(): JSX.Element {
             keywords={["mode", "standard", "pomodoro"]}
           >
             {isPomodoro ? "Switch to Standard" : "Switch to Pomodoro"}
+          </Item>
+          <Item
+            icon={<FaGear />}
+            onSelect={() => setEditingTimings(true)}
+            keywords={["timer", "settings", "duration", "focus", "short break", "long break", "cycle", "preset"]}
+          >
+            Edit Pomodoro timings
           </Item>
           {isPomodoro && state.completedPomodoros > 0 && (
             <Item icon={<FaRepeat />} onSelect={run(resetCycle)} keywords={["cycle", "long break"]}>
@@ -661,7 +676,48 @@ export default function CommandPalette(): JSX.Element {
           <span>Close</span>
         </div>
       </div>
-    </Command.Dialog>
+    </Command>
+  );
+
+  return (
+    <Dialog.Root open={paletteOpen} onOpenChange={setPaletteOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in-0" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (!editingTimings) return;
+            event.preventDefault();
+            // Let the active duration input cancel its edit before going back.
+            if (!(event.target instanceof HTMLInputElement)) setEditingTimings(false);
+          }}
+          className="fixed left-1/2 top-[12dvh] z-50 max-h-[84dvh] w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-2xl border bg-popover text-popover-foreground shadow-2xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-[0.98] motion-safe:duration-150"
+        >
+          {editingTimings ? (
+            <>
+              <div className="flex items-center gap-2 border-b px-3 py-2">
+                <button
+                  autoFocus
+                  type="button"
+                  aria-label="Back to commands"
+                  onClick={() => setEditingTimings(false)}
+                  className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <FaArrowLeft className="size-3.5" />
+                </button>
+                <Dialog.Title className="text-sm font-semibold">Pomodoro timings</Dialog.Title>
+              </div>
+              <PomodoroSettings timingsOnly className="p-4" />
+            </>
+          ) : (
+            <>
+              <Dialog.Title className="sr-only">Command palette</Dialog.Title>
+              {commands}
+            </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

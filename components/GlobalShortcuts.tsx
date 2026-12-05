@@ -107,7 +107,7 @@ export default function GlobalShortcuts(): JSX.Element {
         return;
       }
 
-      if (isTypingTarget(e.target)) return;
+      if (useCommandPalette.getState().paletteOpen || isTypingTarget(e.target)) return;
       // Leave browser/OS combos alone (sidebar's own Ctrl+B included)
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -210,10 +210,10 @@ const ShortcutsDialog = memo(function ShortcutsDialog({
           {group.map((s) => (
             <div
               key={s.description}
-              className="flex items-center justify-between px-3.5 py-2 text-sm hover:bg-muted/30 transition-colors"
+              className="flex items-center justify-between gap-3 px-3.5 py-2 text-sm hover:bg-muted/30 transition-colors"
             >
               <span className="text-muted-foreground/90 font-medium">{s.description}</span>
-              <KbdGroup>
+              <KbdGroup className="shrink-0">
                 {s.keys.map((k, i) => (
                   <Fragment key={k}>
                     {i > 0 && (
@@ -236,22 +236,18 @@ const ShortcutsDialog = memo(function ShortcutsDialog({
       onOpenChange={setHelpOpen}
       title="Keyboard shortcuts"
       description="Shortcuts work anywhere in the app, except while typing. Page shortcuts only work on that page."
-      contentClassName="max-h-[94dvh]"
-      dialogContentClassName="max-w-2xl"
+      dialogContentClassName="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] sm:max-w-[min(72rem,calc(100%-2rem))]"
+      dialogHeaderClassName="pr-6"
+      dialogBodyClassName="overflow-y-auto overscroll-contain"
     >
-        <div className="grid max-h-[68dvh] grid-cols-1 gap-6 overflow-y-auto pr-1 duration-200 animate-in fade-in-50 md:grid-cols-2">
-          {/* Column 1: Navigation & Calendar */}
-          <div className="flex flex-col gap-4">
-            {renderCategory("Navigation")}
-            {renderCategory("Calendar")}
-          </div>
-
-          {/* Column 2: Timer & General */}
-          <div className="flex flex-col gap-6">
-            {renderCategory("Timer")}
-            {renderCategory("General")}
-          </div>
+      <div className="grid items-start gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {renderCategory("Navigation")}
+        {renderCategory("General")}
+        <div className="grid items-start gap-4 md:col-span-2 md:grid-cols-2 lg:col-span-1 lg:grid-cols-1">
+          {renderCategory("Timer")}
+          {renderCategory("Calendar")}
         </div>
+      </div>
     </ResponsiveDialog>
   );
 });

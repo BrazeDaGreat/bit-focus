@@ -346,6 +346,12 @@ function ThemeIcon({ theme: t }: { theme: ThemeDefinition }): JSX.Element {
   return <Icon className={cn("size-3.5", t.iconClass)} />;
 }
 
+const [systemTheme] = THEMES;
+const themeGroups = [
+  { label: "Dark themes", options: THEMES.filter((option) => option.isDark) },
+  { label: "Light themes", options: THEMES.filter((option) => !option.isDark && option.value !== "system") },
+];
+
 function ThemeIconButton(): JSX.Element {
   const { setTheme, theme } = useTheme();
   const [currentTheme, setCurrentTheme] = useState<ThemeDefinition | null>(null);
@@ -354,7 +360,7 @@ function ThemeIconButton(): JSX.Element {
 
   useEffect(() => {
     const foundTheme = THEMES.find((t) => t.value === theme);
-    setCurrentTheme(foundTheme || THEMES[0]);
+    setCurrentTheme(foundTheme || systemTheme);
   }, [theme, setTheme]);
 
   if (!currentTheme) {
@@ -372,27 +378,38 @@ function ThemeIconButton(): JSX.Element {
     </Button>
   );
 
+  const renderOption = (themeOption: ThemeDefinition) => (
+    <button
+      type="button"
+      key={themeOption.value}
+      aria-pressed={currentTheme.value === themeOption.value}
+      onClick={() => {
+        setTheme(themeOption.value);
+        setOpen(false);
+      }}
+      className={cn(
+        "flex min-h-11 w-full touch-manipulation items-center gap-2 rounded-xl px-2.5 text-left text-sm transition-[background-color,color,transform] active:scale-[0.98] motion-reduce:transition-none md:min-h-0 md:rounded-lg md:py-1.5",
+        currentTheme.value === themeOption.value
+          ? "bg-primary/12 font-medium text-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+      )}
+    >
+      <ThemeIcon theme={themeOption} />
+      {themeOption.label}
+    </button>
+  );
+
   const themeOptions = (
-    <div className="flex flex-col gap-1 md:gap-0.5">
-      {THEMES.map((themeOption) => (
-        <button
-          type="button"
-          key={themeOption.value}
-          onClick={() => {
-            setTheme(themeOption.value);
-            setOpen(false);
-          }}
-          className={cn(
-            "flex min-h-12 w-full touch-manipulation items-center gap-3 rounded-xl px-4 text-left text-sm transition-[background-color,color,transform] active:scale-[0.98] motion-reduce:transition-none md:min-h-0 md:gap-2 md:rounded-lg md:px-2 md:py-1.5",
-            theme === themeOption.value
-              ? "bg-primary/12 font-medium text-foreground"
-              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-          )}
-        >
-          <ThemeIcon theme={themeOption} />
-          {themeOption.label}
-        </button>
-      ))}
+    <div className="space-y-1.5">
+      {renderOption(systemTheme)}
+      <div className="grid grid-cols-2 gap-2 border-t pt-2">
+        {themeGroups.map(({ label, options }) => (
+          <div key={label} role="group" aria-label={label} className="min-w-0 space-y-0.5">
+            <p aria-hidden="true" className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{label}</p>
+            {options.map(renderOption)}
+          </div>
+        ))}
+      </div>
     </div>
   );
 
@@ -413,7 +430,7 @@ function ThemeIconButton(): JSX.Element {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-44 rounded-xl p-1.5">
+      <PopoverContent side="top" align="start" className="max-h-(--radix-popover-content-available-height) w-72 max-w-(--radix-popover-content-available-width) overflow-y-auto overscroll-contain rounded-xl p-1.5">
         {themeOptions}
       </PopoverContent>
     </Popover>
