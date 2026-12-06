@@ -2,20 +2,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, type JSX, type MutableRefObject } from "react";
-import { EditorContent, ReactNodeViewRenderer, useEditor, type Editor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import type { Transaction } from "@tiptap/pm/state";
 import { toast } from "sonner";
 import { useNotes } from "@/hooks/useNotes";
 import { addNoteAssets } from "@/lib/note-assets";
-import { noteExtensions, validNoteLink } from "@/lib/note-extensions";
+import { validNoteLink } from "@/lib/note-extensions";
 import { parseNoteContent, type Note } from "@/lib/notes";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CodeBlockView, NoteImageView, ToggleView } from "./editor/NodeViews";
-import { MathBlockView, MathInlineView } from "./editor/MathBlockView";
+import { editableNoteExtensions } from "./editor/extensions";
 import { EditorMenus } from "./editor/EditorMenus";
 import { SlashMenu } from "./editor/SlashMenu";
 import { NoteLinkMenu } from "./editor/NoteLinkMenu";
-import { NoteLinkView } from "./editor/NoteLinkView";
 import { NoteOutline } from "./NoteOutline";
 import "./note-editor.css";
 
@@ -48,15 +46,7 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
   const openLink = useRef<(() => void) | null>(null);
   const attachRef = useRef<(files: File[], position?: number) => Promise<void>>(async () => {});
   const initialContent = useRef(parseNoteContent(recovered.current ?? note.content));
-  const extensions = useMemo(() => noteExtensions({ editable: true }).map((extension) => {
-    if (extension.name === "noteImage") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(NoteImageView) });
-    if (extension.name === "noteLink") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(NoteLinkView, { as: "span" }) });
-    if (extension.name === "codeBlock") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(CodeBlockView, { contentDOMElementTag: "span" }) });
-    if (extension.name === "toggle") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(ToggleView) });
-    if (extension.name === "mathBlock") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(MathBlockView) });
-    if (extension.name === "mathInline") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(MathInlineView, { as: "span" }) });
-    return extension;
-  }), []);
+  const extensions = useMemo(() => editableNoteExtensions(), []);
   const reportStatus = useCallback((next: "saved" | "saving" | "error") => {
     if (status.current === next) return;
     status.current = next; callbacks.current.onStatusChange?.(next);

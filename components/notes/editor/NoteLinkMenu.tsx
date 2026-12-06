@@ -8,7 +8,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useNotes } from "@/hooks/useNotes";
-import { isTrashed, NOTE_ICON, noteTitle } from "@/lib/notes";
+import { isTrashed, NOTE_ICON, noteIcon, noteTitle } from "@/lib/notes";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { cn } from "@/lib/utils";
 
@@ -76,7 +76,7 @@ export function NoteLinkMenu({ editor, keyHandler }: { editor: Editor; keyHandle
     style={{ left: Math.max(8, Math.min(match.left, window.innerWidth - 296)), top, width: Math.min(288, window.innerWidth - 16), maxHeight: height }}>
     <p className="px-2 py-1.5 text-[11px] text-muted-foreground">Link to a page</p>
     {!count && <p className="px-2 py-2 text-xs text-muted-foreground">Type a page title to find or create it.</p>}
-    {[...matches.map((target) => ({ key: target.uid!, title: noteTitle(target), icon: target.icon })), ...(canCreate ? [{ key: "create", title: `Create page ‘${match.query.trim()}’`, icon: undefined }] : [])].map((item, index) => <button
+    {[...matches.map((target) => ({ key: target.uid!, title: noteTitle(target), icon: noteIcon(target) })), ...(canCreate ? [{ key: "create", title: `Create page ‘${match.query.trim()}’`, icon: undefined }] : [])].map((item, index) => <button
       type="button" key={item.key} role="option" aria-selected={index === activeIndex} data-link-index={index}
       className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", index === activeIndex && "bg-muted")}
       onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => void choose(index)}>

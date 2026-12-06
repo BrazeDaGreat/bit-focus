@@ -39,6 +39,8 @@
 
 import { create } from "zustand";
 import db from "@/lib/db";
+import { mintUid } from "@/lib/sync/tracker";
+import { useRewards } from "@/hooks/useRewards";
 
 /**
  * Focus Session Data Interface
@@ -86,6 +88,9 @@ interface FocusState {
     endTime: Date,
     attribution?: { taskUid?: string; projectUid?: string }
   ) => Promise<number>;
+  /** Add a manual session and credit its focus earnings. */
+  addRewardedFocusSession: (tag: string, startTime: Date, endTime: Date) =>
+    Promise<{ id: number; uid: string; amount: number }>;
   /**
    * Insert sessions that carry their own uid, skipping any uid already
    * stored. All-or-nothing; resolves with how many rows were inserted.
@@ -96,7 +101,7 @@ interface FocusState {
   /** Function to load all focus sessions from database */
   loadFocusSessions: () => Promise<void>;
   /** Function to delete a focus session by ID; resolves with the removed row */
-  removeFocusSession: (id: number) => Promise<FocusSession | undefined>;
+  removeFocusSession: (id: number, undoRewardedSessionUid?: string) => Promise<FocusSession | undefined>;
   /** Function to update an existing focus session; resolves with the row as it was before */
   editFocusSession: (
     id: number,
@@ -222,6 +227,15 @@ export const useFocus = create<FocusState>((set) => ({
     return id;
   },
 
+  addRewardedFocusSession: async (tag, startTime, endTime) => {
+    const session = { tag, startTime, endTime, uid: mintUid() };
+    const { id, amount } = await useRewards.getState().saveRewardedSession(session);
+    set((state) => ({
+      focusSessions: [{ ...session, id }, ...state.focusSessions].sort(byStartDesc),
+    }));
+    return { id, uid: session.uid, amount };
+  },
+
   /**
    * Add Focus Sessions Once
    *
@@ -310,13 +324,20 @@ export const useFocus = create<FocusState>((set) => ({
    * };
    * ```
    */
-  removeFocusSession: async (id: number) => {
-    // Keep the full row (uid included) so the delete can be undone
-    const removed = await db.focus.get(id);
-    await db.focus.delete(id);
+  removeFocusSession: async (id, undoRewardedSessionUid) => {
+    // Keep the full row (uid included) so ordinary deletes can be undone.
+    const removed = undoRewardedSessionUid
+      ? await useRewards.getState().undoRewardedSession(id, undoRewardedSessionUid)
+      : await db.transaction("rw", db.focus, async () => {
+          const session = await db.focus.get(id);
+          await db.focus.delete(id);
+          return session;
+        });
 
     set((state) => ({
-      focusSessions: state.focusSessions.filter((session) => session.id !== id),
+      focusSessions: state.focusSessions.filter((session) =>
+        session.id !== id || (undoRewardedSessionUid && session.uid !== undoRewardedSessionUid),
+      ),
     }));
     return removed;
   },

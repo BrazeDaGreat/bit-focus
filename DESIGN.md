@@ -88,11 +88,11 @@ the one behind the timer ring.
 
 ### Colour
 
-Everything comes from theme tokens. There are 15 themes and several are not `.dark`,
+Everything comes from theme tokens. There are 18 themes and several are not `.dark`,
 so:
 
 - **Never use a `dark:` variant for colour.** It only fires under `.dark` and silently
-  misses Amethyst, Blue Night, AMOLED, Nord, Ember, and the rest. Pick a value that
+  misses Amethyst, AMOLED, Glacier Dark, Ember, and the rest. Pick a value that
   works on both grounds (`emerald-600`, not `emerald-500`/`emerald-400` pairs).
 - Charts and data use `--chart-1` … `--chart-5`.
 - Destructive uses the `destructive` token, which every theme defines.
@@ -185,7 +185,7 @@ Things already removed. Do not reintroduce them.
 - A `Card` rendered inside another card, each with its own title.
 - `border-l-2 rounded-l-none` as an active indicator.
 - Four adjacent buttons in three different variants at two heights.
-- `dark:` colour pairs (breaks 13 of 15 themes).
+- `dark:` colour pairs (breaks 16 of 18 themes).
 - `CardDescription` used as a generic layout container.
 - Identical uppercase micro-caps on every section, so nothing leads.
 - A settings dialog asking a question the surface behind it already answered.

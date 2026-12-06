@@ -46,9 +46,8 @@ import {
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { ProjectIconPicker } from "@/components/tasks/ProjectIconPicker";
 import { useNotes } from "@/hooks/useNotes";
-import { noteTitle, type Note } from "@/lib/notes";
+import { noteTitle, type Note, noteIcon } from "@/lib/notes";
 import { cn } from "@/lib/utils";
-import { NOTE_ICON } from "@/lib/notes";
 import { NoteTemplateSubmenu } from "./NoteTemplates";
 
 export type SaveStatus = "saved" | "saving" | "error";
@@ -197,7 +196,7 @@ function Breadcrumb({
       onClick={() => onOpen(note)}
       className="flex h-7 min-w-0 max-w-[12rem] items-center gap-1.5 rounded-md px-1.5 text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
     >
-      <ProjectIcon name={note.icon || NOTE_ICON} className="size-3.5 shrink-0" />
+      <ProjectIcon name={noteIcon(note)} className="size-3.5 shrink-0" />
       <span className="truncate">{noteTitle(note)}</span>
     </button>
   );
@@ -226,7 +225,7 @@ function Breadcrumb({
                   {folded.map((hidden) => (
                     <DropdownMenuItem key={hidden.id} onSelect={() => onOpen(hidden)}>
                       <ProjectIcon
-                        name={hidden.icon || NOTE_ICON}
+                        name={noteIcon(hidden)}
                         className="size-4"
                       />
                       <span className="max-w-[16rem] truncate">
@@ -370,7 +369,7 @@ export function NoteMasthead({
       <Breadcrumb ancestors={ancestors} onOpen={onOpen} />
       {readOnly ? (
         <span className="grid size-14 place-items-center rounded-2xl bg-muted text-muted-foreground">
-          <ProjectIcon name={note.icon || NOTE_ICON} className="size-7" />
+          <ProjectIcon name={noteIcon(note)} className="size-7" />
         </span>
       ) : note.icon ? (
         <ProjectIconPicker
@@ -454,7 +453,7 @@ export function NoteSubpages({
               className="-mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary"
             >
               <ProjectIcon
-                name={page.icon || NOTE_ICON}
+                name={noteIcon(page)}
                 className="size-4 shrink-0 text-muted-foreground"
               />
               <span

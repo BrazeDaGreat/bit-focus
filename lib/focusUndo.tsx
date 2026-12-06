@@ -3,8 +3,7 @@
  *
  * Adds, edits, deletes and bulk re-tags that show a toast with an Undo button.
  * The store returns what each action replaced, and Undo writes it straight
- * back. Sessions don't award gems (only the live timer does), so
- * undoing never touches the gem balance.
+ * back. Undoing a manual add with gems also reverses the earnings.
  *
  * @fileoverview Focus session actions with undo toasts
  * @author BIT Focus Development Team
@@ -14,6 +13,7 @@
 import { toast } from "sonner";
 import { FaTrash, FaTag, FaPencil, FaPlus } from "react-icons/fa6";
 import { useFocus, type FocusSession } from "@/hooks/useFocus";
+import { formatGems } from "@/lib/rewards";
 
 const UNDO_WINDOW_MS = 8000;
 
@@ -112,15 +112,19 @@ export async function editSessionWithUndo(
  * @param tag - Session tag.
  * @param startTime - When the session started.
  * @param endTime - When the session ended.
+ * @param includeGems - Whether to earn gems at the session tag's rate.
  */
 export async function addSessionWithUndo(
   tag: string,
   startTime: Date,
-  endTime: Date
+  endTime: Date,
+  includeGems = false,
 ): Promise<void> {
-  const id = await useFocus.getState().addFocusSession(tag, startTime, endTime);
+  const store = useFocus.getState();
+  const reward = includeGems ? await store.addRewardedFocusSession(tag, startTime, endTime) : undefined;
+  const id = reward?.id ?? await store.addFocusSession(tag, startTime, endTime);
 
-  toast("Session added", {
+  toast(reward?.amount ? `Session added · +${formatGems(reward.amount)} gems` : "Session added", {
     icon: <FaPlus />,
     duration: UNDO_WINDOW_MS,
     action: {
@@ -128,7 +132,7 @@ export async function addSessionWithUndo(
       onClick: () => {
         useFocus
           .getState()
-          .removeFocusSession(id)
+          .removeFocusSession(id, reward?.uid)
           .then(() => toast("Session removed"))
           .catch(() => toast.error("Couldn't remove the session."));
       },

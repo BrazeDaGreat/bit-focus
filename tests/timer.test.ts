@@ -3,6 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import db from "../lib/db";
 import { useFocus } from "../hooks/useFocus";
+import { useRewards } from "../hooks/useRewards";
+import { useRewardSettings } from "../hooks/useRewardSettings";
+import { balanceOf, debtOf } from "../lib/rewards";
 import {
   INITIAL_STATE,
   SHORT_PAUSE_MS,
@@ -342,4 +345,53 @@ test("addFocusSessionsOnce inserts each uid once", async () => {
   assert.equal(await useFocus.getState().addFocusSessionsOnce(rows), 0);
   assert.equal(await db.focus.count(), 2);
   assert.equal(useFocus.getState().focusSessions.filter((s) => s.uid?.startsWith("idb-")).length, 2);
+});
+
+test("manual session rewards are optional, use the tag rate, and undo with the session", async () => {
+  const focus = useFocus.getState();
+  const rewards = useRewards.getState();
+  const start = new Date(T0);
+  const end = new Date(T0 + 30 * MIN);
+  useRewardSettings.getState().setTagRate("Deep", 2);
+  await rewards.takeLoan(200, { repayPercent: 50 });
+
+  const plainId = await focus.addFocusSession("Deep", start, end);
+  assert.equal(await db.rewardLedger.where("kind").equals("earn").count(), 0);
+
+  const { id, uid, amount } = await focus.addRewardedFocusSession("Deep", start, end);
+  assert.equal(amount, 100);
+  assert.equal(await db.focus.get(id).then((row) => row?.uid), uid);
+  assert.equal(balanceOf(useRewards.getState().ledger), 250);
+  assert.equal(debtOf(useRewards.getState().ledger), 150);
+
+  await focus.removeFocusSession(id, uid);
+  assert.equal(await db.focus.get(id), undefined);
+  assert.ok(await db.focus.get(plainId));
+  assert.equal(await db.rewardLedger.count(), 1);
+  assert.equal(balanceOf(useRewards.getState().ledger), 200);
+  assert.equal(debtOf(useRewards.getState().ledger), 200);
+});
+
+test("a failed manual earnings write rolls back the focus session", async () => {
+  const focus = useFocus.getState();
+  const sessionCount = await db.focus.count();
+  const rejectEarning = () => { throw new Error("Cannot write reward"); };
+  db.rewardLedger.hook("creating", rejectEarning);
+  try {
+    await assert.rejects(
+      focus.addRewardedFocusSession("Deep", new Date(T0), new Date(T0 + 30 * MIN)),
+      /Cannot write reward/,
+    );
+    assert.equal(await db.focus.count(), sessionCount);
+  } finally {
+    db.rewardLedger.hook("creating").unsubscribe(rejectEarning);
+  }
+});
+
+test("concurrent timer rewards credit each completion only once", async () => {
+  const rewards = useRewards.getState();
+  const input = { completionId: "timer-replay", seconds: 3600 };
+  const amounts = await Promise.all([rewards.earn(input), rewards.earn(input)]);
+  assert.deepEqual(amounts.sort(), [0, 100]);
+  assert.equal(await db.rewardLedger.where("uid").equals("earn-timer-replay").count(), 1);
 });

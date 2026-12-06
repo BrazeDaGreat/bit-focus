@@ -3,7 +3,7 @@
 
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { useNotes } from "@/hooks/useNotes";
-import { isTrashed, NOTE_ICON, noteHref, noteTitle } from "@/lib/notes";
+import { isTrashed, noteHref, noteTitle, noteIcon } from "@/lib/notes";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -18,7 +18,7 @@ export function NoteLinkView({ node }: NodeViewProps) {
         aria-disabled={unavailable || undefined}
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (target && !unavailable) window.history.pushState(null, "", noteHref(target)); }}>
-        <ProjectIcon name={target?.icon || NOTE_ICON} className="size-3.5 shrink-0" />
+        <ProjectIcon name={noteIcon(target)} className="size-3.5 shrink-0" />
         <span>{title}</span>
       </button>
     </TooltipTrigger><TooltipContent>{unavailable ? target && isTrashed(target) ? "This page is in Trash" : "This page is unavailable" : `Open ${title}`}</TooltipContent></Tooltip>

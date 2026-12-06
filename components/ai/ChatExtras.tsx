@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useNotes } from "@/hooks/useNotes";
 import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
-import { isTrashed, noteHref, noteTitle, parseNoteContent, plainText } from "@/lib/notes";
+import { isTrashed, noteHref, noteKind, noteTitle, parseNoteContent, plainText } from "@/lib/notes";
 import { descriptionText } from "@/lib/tasks";
 import type { ChatAttachment, ChatSource } from "@/lib/ai-conversations";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -158,6 +158,8 @@ export function SaveAnswerDialog({ text, title, onClose }: { text: string | null
       const store = useNotes.getState();
       let note = target ? store.notes.find((n) => n.uid === target && !isTrashed(n)) : createdUid.current ? store.getByUid(createdUid.current) : undefined;
       if (target && !note) throw new Error("The selected page is no longer available");
+      // Only rich-text pages take an appended answer; structured bodies would be flattened.
+      if (note && target && noteKind(note) !== "note") throw new Error("Answers can only be appended to note pages");
       if (!note) { note = await store.createNote({ title: noteName.trim() || "AI Chat answer", icon: "Sparkles" }); createdUid.current = note.uid!; }
       if (note.id == null) throw new Error("Page could not be saved");
       if (target) {
@@ -175,7 +177,7 @@ export function SaveAnswerDialog({ text, title, onClose }: { text: string | null
     finally { setBusy(false); }
   };
   return <Dialog open={text !== null} onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent className="max-w-md"><DialogHeader><DialogTitle>Save answer to Notes</DialogTitle><DialogDescription>Create a page or append this answer to an existing page.</DialogDescription></DialogHeader>
-    <label className="text-sm">Destination<select value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)} className="mt-2 block w-full rounded-md border bg-background p-2 text-sm"><option value="">New page</option>{notes.filter((n) => n.uid && !isTrashed(n) && !n.isTemplate).map((n) => <option key={n.uid} value={n.uid}>{noteTitle(n)}</option>)}</select></label>
+    <label className="text-sm">Destination<select value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)} className="mt-2 block w-full rounded-md border bg-background p-2 text-sm"><option value="">New page</option>{notes.filter((n) => n.uid && !isTrashed(n) && !n.isTemplate && noteKind(n) === "note").map((n) => <option key={n.uid} value={n.uid}>{noteTitle(n)}</option>)}</select></label>
     {!target && <label className="text-sm">Page title<Input value={noteName} disabled={busy} onChange={(e) => setNoteName(e.target.value)} className="mt-2" /></label>}
     <Button disabled={busy} onClick={save}>{busy ? "Saving…" : target ? "Append answer" : "Create page"}</Button>
   </DialogContent></Dialog>;

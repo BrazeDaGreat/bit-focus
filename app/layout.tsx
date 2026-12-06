@@ -23,7 +23,7 @@
  * Features:
  * - Custom Google Fonts integration (Geist Sans & Geist Mono)
  * - SEO-optimized metadata and Open Graph tags
- * - Multi-theme support (light, dark, amethyst, bluenight, amoled)
+ * - Multi-theme support (light, dark, amethyst, AMOLED, pastel light/dark, ...)
  * - Responsive sidebar navigation with mobile adaptation
  * - Analytics tracking for performance monitoring
  * - Hydration suppression for theme consistency

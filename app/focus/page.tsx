@@ -14,7 +14,7 @@
  *   colour and keeps sweeping, because a goal is a target, not a stop.
  * - With no goal set, standard sweeps once per hour of the session.
  *
- * The session log recedes while a session runs.
+ * Session history opens from the dock.
  */
 
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,7 @@ import {
   FaChevronDown,
   FaEllipsis,
   FaHashtag,
+  FaClockRotateLeft,
   FaForwardFast,
   FaGear,
   FaPlus,
@@ -86,18 +87,9 @@ export default function Focus(): JSX.Element {
   const { state, start, pause, reset, setMode, extend } = usePomo();
   const { focusSessions, loadFocusSessions } = useFocus();
   const { goalMinutes } = useFocusGoal();
-  const isMobile = useIsMobile();
-
   const [showSettings, setShowSettings] = useState(false);
   const [showYouTube, setShowYouTube] = useState(false);
   const [showLandscape, setShowLandscape] = useState(false);
-  // Phones held sideways are wider than the mobile breakpoint, so touch input
-  // also counts when offering the landscape timer.
-  const [touchDevice] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(pointer: coarse)").matches
-  );
 
   useEffect(() => {
     loadFocusSessions();
@@ -113,153 +105,149 @@ export default function Focus(): JSX.Element {
 
   const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
   const isBreak = state.mode === "pomodoro" && state.phase === "break";
+  const canReset = hasElapsed || isBreak;
   const ring = describeRing(state, goalMinutes, hasElapsed);
 
   return (
-    <div className="flex flex-1 flex-col">
-      {state.task && <div className="mx-auto mt-3 max-w-sm rounded-xl bg-primary/12 px-4 py-2 text-center text-sm"><p className="text-[11px] text-muted-foreground">Current task</p><p className="mt-1 font-medium">{state.task.title}</p><p className="mt-1 text-xs text-muted-foreground">Saved under #{state.task.tag}</p></div>}
-      {/* ── Timer screen: ring centred, dock along the bottom edge ──────── */}
-      <section className="flex min-h-[calc(100dvh-7.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col md:min-h-[calc(100dvh-7rem)] lg:min-h-[calc(100dvh-3.5rem)]">
-        {/* Ring takes the whole screen above the dock */}
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 px-4 py-8">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-4">
+          {state.task && <div className="max-w-sm rounded-xl bg-primary/12 px-4 py-2 text-center text-sm"><p className="text-[11px] text-muted-foreground">Current task</p><p className="mt-1 font-medium">{state.task.title}</p><p className="mt-1 text-xs text-muted-foreground">Saved under #{state.task.tag}</p></div>}
           <TimerRing
             seconds={displaySeconds(state)}
             ring={ring}
             isRunning={state.isRunning}
-            compact={isMobile}
           />
-          <FocusBlockRow />
-        </div>
-
-        {/* ── Music — rides just above the dock ── */}
-        {showYouTube && (
-          <div className="mx-auto w-full max-w-3xl px-4 pb-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200 sm:px-6">
-            <YouTubePlayer onClose={() => setShowYouTube(false)} />
+          <div className="flex h-16 w-full max-w-md shrink-0 items-center justify-center">
+            <FocusBlockRow />
           </div>
-        )}
-
-        {/* ── Control dock ── */}
-        <div className="w-full border-y bg-card/80 backdrop-blur-md">
-          {/* Three tracks: mode left, session controls centred, tools right.
-              The outer columns are equal width so the centre group sits on the
-              page's midline rather than drifting with the tool count. */}
-          <div className="mx-auto flex w-full max-w-screen-xl flex-wrap items-center justify-center gap-x-1 gap-y-2 px-3 py-2.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4">
-            {/* Mode: the setting that changes what everything else means */}
-            <div className="flex items-center gap-1">
-              <DockButton
-                active={state.mode === "standard"}
-                onClick={() => setMode("standard")}
-                icon={<IoIosTimer className="size-3.5" />}
-              >
-                Standard
-              </DockButton>
-              <DockButton
-                active={state.mode === "pomodoro"}
-                onClick={() => setMode("pomodoro")}
-                icon={<GiTomato className="size-3.5" />}
-              >
-                Pomodoro
-              </DockButton>
+          {showYouTube && (
+            <div className="w-full max-w-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
+              <YouTubePlayer onClose={() => setShowYouTube(false)} />
             </div>
+          )}
+        </div>
+      </div>
 
-            {/* Session controls — the middle of the dock */}
-            <div className="flex items-center justify-center gap-1">
-              <DockDivider className="mr-2.5 ml-0" />
+      {/* ── Control dock ── */}
+      <div className="@container w-full shrink-0 border-y bg-card/80 backdrop-blur-md">
+        {/* Keep each group in the same grid tracks as its actions change. */}
+        <div className="mx-auto grid w-full max-w-screen-xl items-center gap-2 px-3 py-2.5 sm:px-4 @xl:grid-cols-[minmax(0,1fr)_auto] @5xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="grid h-10 w-80 max-w-full grid-cols-[1fr_1.1fr_1.15fr] items-center gap-1 justify-self-center @xl:col-start-1 @xl:row-start-1 @xl:justify-self-start">
+            <DockButton
+              active={state.mode === "standard"}
+              onClick={() => setMode("standard")}
+              icon={<IoIosTimer className="size-3.5" />}
+              className={DOCK_SLOT_BUTTON}
+            >
+              Standard
+            </DockButton>
+            <DockButton
+              active={state.mode === "pomodoro"}
+              onClick={() => setMode("pomodoro")}
+              icon={<GiTomato className="size-3.5" />}
+              className={DOCK_SLOT_BUTTON}
+            >
+              Pomodoro
+            </DockButton>
+            {state.mode === "pomodoro" && (
+              <DockButton
+                onClick={() => setShowSettings(true)}
+                title="Edit Pomodoro timers"
+                icon={<FaGear className="size-3.5" />}
+                className={cn(DOCK_SLOT_BUTTON, DOCK_BUTTON_ENTER)}
+              >
+                Edit timers
+              </DockButton>
+            )}
+          </div>
 
+          {/* Session controls — the middle of the dock */}
+          <div className="grid h-10 w-full max-w-[30rem] grid-cols-[minmax(0,1fr)_clamp(7.5rem,34%,10rem)_minmax(0,1fr)] items-center gap-1 justify-self-center @xl:col-span-2 @xl:row-start-2 @5xl:col-span-1 @5xl:col-start-2 @5xl:row-start-1 @5xl:w-[30rem]">
+            {state.mode === "standard" && <GoalPill />}
+
+            <div className="col-start-2 flex items-center gap-1">
               <DockButton
                 primary
                 onClick={state.isRunning ? pause : start}
                 icon={
                   state.isRunning ? (
-                    <FaPause className="size-3.5" />
+                    <FaPause className="hidden size-3.5 @md:block" />
                   ) : (
-                    <FaPlay className="size-3.5" />
+                    <FaPlay className={cn("size-3.5", canReset && "hidden @md:block")} />
                   )
                 }
-                className="min-w-28 justify-center"
+                className={cn("flex-1", DOCK_SLOT_BUTTON)}
               >
                 {state.isRunning ? "Pause" : hasElapsed ? "Resume" : "Start"}
               </DockButton>
-
-              {(hasElapsed || isBreak) && (
+              {canReset && (
                 <DockButton
                   onClick={reset}
-                  icon={<FaForwardFast className="size-3.5" />}
+                  icon={<FaForwardFast className="hidden size-3 @md:block" />}
                   title={isBreak ? "Skip the break" : "Reset the timer"}
+                  className={cn("w-12 @md:w-16", DOCK_SLOT_BUTTON, DOCK_BUTTON_ENTER)}
                 >
                   {isBreak ? "Skip" : "Reset"}
                 </DockButton>
               )}
-
-              {state.mode === "pomodoro" && hasElapsed && (
-                <DockButton
-                  onClick={() => extend()}
-                  icon={<FaPlus className="size-3" />}
-                  title={`Add 5 minutes to this ${isBreak ? "break" : "focus block"}`}
-                >
-                  5 min
-                </DockButton>
-              )}
-
-              <TagSelectorPill />
-
-              {state.mode === "standard" && <GoalPill />}
-
-              <DockDivider className="ml-2.5 mr-0" />
             </div>
 
-            {/* Session tools */}
-            <div className="flex items-center justify-end gap-1">
+            <TagSelectorPill />
+          </div>
+
+          {/* Session tools */}
+          <div className="grid grid-cols-[4rem_repeat(3,2.5rem)] items-center gap-1 justify-self-center @xl:col-start-2 @xl:row-start-1 @xl:justify-self-end @5xl:col-start-3">
+            {state.mode === "pomodoro" && hasElapsed && (
               <DockButton
-                active={showYouTube}
-                onClick={() => setShowYouTube((v) => !v)}
-                title={showYouTube ? "Hide music" : "Show music"}
-                icon={
-                  <FaYoutube
-                    className={cn("size-3.5", showYouTube && "text-red-500")}
-                  />
-                }
-              />
+                onClick={() => extend()}
+                icon={<FaPlus className="size-3" />}
+                title={`Add 5 minutes to this ${isBreak ? "break" : "focus block"}`}
+                className={cn("col-start-1", DOCK_SLOT_BUTTON, DOCK_BUTTON_ENTER)}
+              >
+                5 min
+              </DockButton>
+            )}
 
-              {state.mode === "pomodoro" && (
-                <DockButton
-                  onClick={() => setShowSettings(true)}
-                  title="Pomodoro settings"
-                  icon={<FaGear className="size-3.5" />}
+            <ResponsiveDialog
+              title="Recent sessions"
+              contentClassName="max-h-[90dvh]"
+              dialogContentClassName="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+              trigger={
+                <Button variant="ghost" size="icon" className="col-start-2 size-10 text-muted-foreground" aria-label="Recent sessions" title="Recent sessions">
+                  <FaClockRotateLeft className="size-3.5" />
+                </Button>
+              }
+            >
+              <RecentSessions sessions={focusSessions} />
+            </ResponsiveDialog>
+            <DockButton
+              active={showYouTube}
+              onClick={() => setShowYouTube((v) => !v)}
+              title={showYouTube ? "Hide music" : "Show music"}
+              icon={
+                <FaYoutube
+                  className={cn("size-3.5", showYouTube && "text-red-500")}
                 />
-              )}
+              }
+            />
 
-              {(isMobile || touchDevice) && (
-                <DockButton
-                  onClick={() => setShowLandscape(true)}
-                  title="Open landscape timer"
-                  icon={<TbDeviceMobileRotated className="size-4" />}
-                />
-              )}
+            <DockButton
+              onClick={() => setShowLandscape(true)}
+              title="Open landscape timer"
+              icon={<TbDeviceMobileRotated className="size-4" />}
+              className="md:hidden md:[@media(pointer:coarse)]:flex"
+            />
 
-              {!isMobile && !touchDevice && (
-                <DockButton
-                  onClick={openPip}
-                  title="Open picture in picture"
-                  icon={<TbPictureInPicture className="size-4" />}
-                />
-              )}
-            </div>
+            <DockButton
+              onClick={openPip}
+              title="Open picture in picture"
+              icon={<TbPictureInPicture className="size-4" />}
+              className="hidden md:flex md:[@media(pointer:coarse)]:hidden"
+            />
           </div>
         </div>
-      </section>
-
-      {/* ── Recent sessions ─────────────────────────────────────────────── */}
-      <section
-        className={cn(
-          "mx-auto w-full max-w-screen-xl px-4 py-8 transition-opacity duration-500 sm:px-6",
-          // A running session owns the screen; the log steps back until you
-          // reach for it.
-          state.isRunning && "opacity-40 hover:opacity-100"
-        )}
-      >
-        <RecentSessions sessions={focusSessions} />
-      </section>
+      </div>
 
       {showLandscape && (
         <LandscapeTimer onClose={() => setShowLandscape(false)} />
@@ -303,10 +291,10 @@ function FocusBlockRow() {
   const running = isRunningOn(current);
   return (
     <div className={cn(
-      "flex w-full max-w-md flex-wrap items-center gap-2 rounded-xl bg-muted/60 p-1 motion-safe:transition-opacity motion-safe:duration-500",
+      "flex w-full max-w-md items-center gap-2 rounded-xl bg-muted/60 p-1 motion-safe:transition-opacity motion-safe:duration-500",
       running && "opacity-40 hover:opacity-100 focus-within:opacity-100"
     )}>
-      <div className="flex min-w-0 flex-1 basis-40 items-center gap-2 px-2 py-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2">
         <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getTagColor(savedTags, current.block.tag)[0] }} />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium" title={titleOf(current)}>{titleOf(current)}</p>
@@ -328,23 +316,20 @@ function TimerRing({
   seconds,
   ring,
   isRunning,
-  compact,
 }: {
   seconds: number;
   ring: RingState;
   isRunning: boolean;
-  compact: boolean;
 }): JSX.Element {
-  const size = compact ? 236 : 300;
-  const stroke = compact ? 10 : 12;
+  const size = 300;
+  const stroke = 12;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - Math.min(1, Math.max(0, ring.progress)));
 
   return (
     <div
-      className="relative"
-      style={{ width: size, height: size }}
+      className="relative aspect-square w-[clamp(9rem,35dvh,14.75rem)] max-w-full shrink-0 md:w-[clamp(9rem,40dvh,18.75rem)]"
       role="timer"
       aria-live="off"
       aria-label="Focus timer"
@@ -357,10 +342,8 @@ function TimerRing({
       />
 
       <svg
-        width={size}
-        height={size}
         viewBox={`0 0 ${size} ${size}`}
-        className="-rotate-90"
+        className="size-full -rotate-90"
         aria-hidden="true"
       >
         <circle
@@ -385,9 +368,9 @@ function TimerRing({
         />
       </svg>
 
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
+      <div className="absolute inset-0 grid grid-rows-[1fr_auto_1fr] justify-items-center">
         <span
-          className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.16em] transition-colors duration-700"
+          className="mb-2 flex items-center gap-1.5 self-end text-[11px] font-medium uppercase tracking-[0.16em] transition-colors duration-700"
           style={{ color: ring.color }}
         >
           {isRunning && (
@@ -400,21 +383,19 @@ function TimerRing({
         </span>
 
         <span
-          className={cn(
-            "mt-2 select-none font-mono font-semibold leading-none tracking-tighter tabular-nums",
-            compact ? "text-5xl" : "text-6xl"
-          )}
+          className="select-none font-mono text-5xl leading-none font-semibold tracking-tighter tabular-nums md:text-6xl"
         >
           {formatClock(seconds)}
         </span>
 
-        {ring.caption && (
-          <span className="mt-2.5 text-xs text-muted-foreground">
-            {ring.caption}
-          </span>
-        )}
-
-        {ring.cycle && <CyclePips cycle={ring.cycle} color={ring.color} />}
+        <div className="flex flex-col items-center">
+          {ring.caption && (
+            <span className="mt-2.5 text-xs text-muted-foreground">
+              {ring.caption}
+            </span>
+          )}
+          {ring.cycle && <CyclePips cycle={ring.cycle} color={ring.color} />}
+        </div>
       </div>
     </div>
   );
@@ -477,6 +458,10 @@ function CyclePips({
  */
 const DOCK_BUTTON_BASE =
   "flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50";
+const DOCK_SLOT_BUTTON =
+  "min-w-0 justify-center gap-1 whitespace-nowrap px-1.5 text-xs";
+const DOCK_BUTTON_ENTER =
+  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200 motion-safe:ease-out";
 
 function DockButton({
   active = false,
@@ -520,16 +505,6 @@ function DockButton({
   );
 }
 
-/** Hairline between dock groups. */
-function DockDivider({ className }: { className?: string }): JSX.Element {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("mx-1.5 hidden h-6 w-px bg-border sm:block", className)}
-    />
-  );
-}
-
 // ── Tag selector ──────────────────────────────────────────────────────────────
 
 function TagSelectorPill(): JSX.Element {
@@ -552,11 +527,11 @@ function TagSelectorPill(): JSX.Element {
 
   const trigger = (
     <button
-      title={state.task ? "Primary focus tag for current task" : "Session tag"}
+      title={tag || "Session tag"}
       disabled={!!state.task}
       className={cn(
         DOCK_BUTTON_BASE,
-        "min-w-0 gap-2",
+        "col-start-3 w-full min-w-0 justify-center gap-1 px-1.5 text-xs",
         tag
           ? "text-foreground hover:opacity-90"
           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -569,7 +544,7 @@ function TagSelectorPill(): JSX.Element {
             className="size-2 shrink-0 rounded-full"
             style={{ backgroundColor: tagColor ?? "var(--muted-foreground)" }}
           />
-          <span className="max-w-24 truncate">{tag}</span>
+          <span className="line-clamp-2 min-w-0 text-left leading-tight [overflow-wrap:anywhere]">{tag}</span>
         </>
       ) : (
         <>
@@ -577,7 +552,7 @@ function TagSelectorPill(): JSX.Element {
           Tag
         </>
       )}
-      <FaChevronDown className="size-2.5 opacity-60" />
+      <FaChevronDown className="size-2.5 shrink-0 opacity-60" />
     </button>
   );
 
@@ -688,6 +663,9 @@ function GoalPill(): JSX.Element {
     <button
       className={cn(
         DOCK_BUTTON_BASE,
+        DOCK_SLOT_BUTTON,
+        DOCK_BUTTON_ENTER,
+        "col-start-1 w-[5.25rem] max-w-full justify-self-end",
         goalMinutes
           ? "bg-primary/12 text-foreground hover:bg-primary/20"
           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -804,9 +782,6 @@ function RecentSessions({ sessions }: { sessions: FocusSession[] }): JSX.Element
     <div className="rounded-2xl border bg-card p-5 shadow-xs">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight">
-            Recent sessions
-          </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {sessions.length === 0
               ? "Nothing tracked yet"

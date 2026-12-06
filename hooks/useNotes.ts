@@ -9,7 +9,8 @@ import { installTracking } from "@/lib/sync/tracker";
 import { noteCopySource, prepareNoteCopy } from "@/lib/note-copy";
 import { STARTER_TEMPLATES, TEMPLATE_SEED_KEY } from "@/lib/note-templates";
 import { deleteVersions, keepVersion } from "@/lib/note-history";
-import { childrenOf, compareSiblings, descendantIds, isTrashed, orderBetween, type Note, type NoteVersion } from "@/lib/notes";
+import { childrenOf, compareSiblings, descendantIds, isTrashed, noteKind, orderBetween, type Note, type NotePageKind, type NoteVersion } from "@/lib/notes";
+import { emptyPageContent } from "@/lib/note-pages/registry";
 
 export type { Note } from "@/lib/notes";
 
@@ -17,7 +18,8 @@ export interface NotesState {
   notes: Note[];
   loaded: boolean;
   loadNotes(): Promise<void>;
-  createNote(input?: { parentId?: number | null; title?: string; icon?: string; afterId?: number; isTemplate?: boolean; copyFrom?: Note }): Promise<Note>;
+  /** `kind` defaults to the copied page's kind, else `note`. */
+  createNote(input?: { parentId?: number | null; title?: string; icon?: string; kind?: NotePageKind; afterId?: number; isTemplate?: boolean; copyFrom?: Note }): Promise<Note>;
   seedTemplates(): Promise<void>;
   updateNote(id: number, fields: Partial<Pick<Note, "title" | "icon">>): Promise<void>;
   saveContent(id: number, content: string): Promise<void>;
@@ -162,6 +164,10 @@ export const useNotes = create<NotesState>((set, get) => {
       const uid = crypto.randomUUID();
       const source = input.copyFrom ? noteCopySource(input.copyFrom) : undefined;
       const copied = source ? await prepareNoteCopy(source.content, uid) : undefined;
+      const sourceKind = source ? noteKind(source) : "note";
+      if (sourceKind === null) throw new Error("Update BIT Focus to copy this page type");
+      if (input.kind && source && sourceKind !== input.kind) throw new Error("A copy keeps its page type");
+      const kind = input.kind ?? sourceKind;
       const siblings = input.isTemplate
         ? get().notes.filter((note) => note.isTemplate && !isTrashed(note)).sort(compareSiblings)
         : childrenOf(get().notes, parentId);
@@ -171,7 +177,8 @@ export const useNotes = create<NotesState>((set, get) => {
       const changed = new Map<number, Note>();
       const note: Note = {
         uid, title: input.title ?? source?.title ?? "", icon: input.icon ?? source?.icon,
-        type: "document", parentId, content: copied?.content ?? "", deletedAt: null,
+        type: "document", ...(kind !== "note" ? { kind } : {}), parentId,
+        content: copied?.content ?? emptyPageContent(kind), deletedAt: null,
         ...(input.isTemplate ? { isTemplate: true } : {}),
         order: insertionOrder(siblings, index, changed, now), createdAt: now, updatedAt: now,
       };

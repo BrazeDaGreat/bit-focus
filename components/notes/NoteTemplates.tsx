@@ -5,12 +5,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Copy, FilePlus2, LayoutTemplate, MoreHorizontal, Pencil, Shapes, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useNotes } from "@/hooks/useNotes";
-import { isTrashed, NOTE_ICON, noteHref, noteTitle, type Note } from "@/lib/notes";
+import { isTrashed, noteHref, noteIcon, noteTitle, type Note, type NotePageKind } from "@/lib/notes";
+import { NOTE_PAGE_KINDS, PAGE_KIND_META } from "@/lib/note-pages/registry";
 import { cn } from "@/lib/utils";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { ProjectIconPicker } from "@/components/tasks/ProjectIconPicker";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuSeparator,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator,
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -29,19 +30,42 @@ export function NoteTemplateSubmenu({ parentId = null, onCreated }: { parentId?:
     <DropdownMenuSubTrigger className="gap-2"><LayoutTemplate className="size-4 text-muted-foreground" />New page from template</DropdownMenuSubTrigger>
     <DropdownMenuPortal><DropdownMenuSubContent className="max-h-72 max-w-[min(20rem,90vw)] overflow-y-auto rounded-xl shadow-xs">
       {templates.length ? templates.map((template) => <DropdownMenuItem key={template.uid} onSelect={() => void create(template)}>
-        <ProjectIcon name={template.icon || NOTE_ICON} className="size-4" /><span className="truncate">{noteTitle(template)}</span>
+        <ProjectIcon name={noteIcon(template)} className="size-4" /><span className="truncate">{noteTitle(template)}</span>
       </DropdownMenuItem>) : <DropdownMenuItem disabled>No templates yet</DropdownMenuItem>}
     </DropdownMenuSubContent></DropdownMenuPortal>
   </DropdownMenuSub>;
 }
 
+/** One menu row per page kind: icon, name, and what it is for. */
+function PageKindItems({ kinds, onPick }: { kinds: readonly NotePageKind[]; onPick: (kind: NotePageKind) => void }) {
+  return kinds.map((kind) => <DropdownMenuItem key={kind} onSelect={() => onPick(kind)} className="items-start gap-2.5 py-2">
+    <ProjectIcon name={PAGE_KIND_META[kind].icon} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+    <span className="min-w-0">
+      <span className="block">{PAGE_KIND_META[kind].label}</span>
+      <span className="block text-xs text-muted-foreground">{PAGE_KIND_META[kind].description}</span>
+    </span>
+  </DropdownMenuItem>);
+}
+
+/** "Add subpage as" for row menus; the plain item beside it makes a note. */
+export function NoteKindSubmenu({ onPick }: { onPick: (kind: NotePageKind) => void }) {
+  return <DropdownMenuSub>
+    <DropdownMenuSubTrigger className="gap-2"><Shapes className="size-4 text-muted-foreground" />Add subpage as</DropdownMenuSubTrigger>
+    <DropdownMenuPortal><DropdownMenuSubContent className="w-64 rounded-xl shadow-xs">
+      <PageKindItems kinds={NOTE_PAGE_KINDS.filter((kind) => kind !== "note")} onPick={onPick} />
+    </DropdownMenuSubContent></DropdownMenuPortal>
+  </DropdownMenuSub>;
+}
+
 /** Both right-click and the quiet button open this one creation menu. */
-export function NoteCreateMenu({ onCreate, onCreated, children, className }: { onCreate: () => void; onCreated: (note: Note) => void; children: ReactNode; className: string }) {
+export function NoteCreateMenu({ onCreate, onCreated, children, className }: { onCreate: (kind: NotePageKind) => void; onCreated: (note: Note) => void; children: ReactNode; className: string }) {
   const [open, setOpen] = useState(false);
   return <DropdownMenu open={open} onOpenChange={setOpen}>
     <DropdownMenuTrigger aria-label="New page" title="New page" className={className} onContextMenu={(event) => { event.preventDefault(); setOpen(true); }}>{children}</DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="rounded-xl shadow-xs">
-      <DropdownMenuItem onSelect={onCreate}><FilePlus2 className="size-4" />New page</DropdownMenuItem>
+    <DropdownMenuContent align="end" className="w-64 rounded-xl shadow-xs">
+      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">New page</DropdownMenuLabel>
+      <PageKindItems kinds={NOTE_PAGE_KINDS} onPick={onCreate} />
+      <DropdownMenuSeparator />
       <NoteTemplateSubmenu onCreated={onCreated} />
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -117,8 +141,8 @@ function TemplateRow({ note, selected, onOpen, onCreated }: { note: Note; select
   return <div ref={row} tabIndex={-1} className={cn("group flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/60", selected ? "bg-primary/12 text-primary" : "hover:bg-muted/50")}
     onContextMenu={(event) => { event.preventDefault(); setMenuOpen(true); }}>
     {iconOpen ? <span ref={picker}><ProjectIconPicker value={note.icon} label="Change template icon" className="size-5 bg-transparent" onChange={(icon) => void act(() => useNotes.getState().updateNote(note.id!, { icon }))}>
-      <ProjectIcon name={note.icon || NOTE_ICON} className="size-4" />
-    </ProjectIconPicker></span> : <ProjectIcon name={note.icon || NOTE_ICON} className="size-4 shrink-0 text-muted-foreground" />}
+      <ProjectIcon name={noteIcon(note)} className="size-4" />
+    </ProjectIconPicker></span> : <ProjectIcon name={noteIcon(note)} className="size-4 shrink-0 text-muted-foreground" />}
     {renaming ? <input autoFocus aria-label="Template title" value={title} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTitle(event.target.value)}
       onBlur={finishRename} onKeyDown={(event) => { if (event.key === "Escape") { cancelled.current = true; finishRename(); } if (event.key === "Enter") finishRename(); }} className="h-7 min-w-0 flex-1 rounded-md bg-background px-1 outline-none ring-2 ring-primary/40" />
       : <button type="button" aria-current={selected ? "page" : undefined} className="min-w-0 flex-1 truncate py-1.5 text-left focus-visible:outline-2 focus-visible:outline-primary" onClick={() => onOpen(note)}>{noteTitle(note)}</button>}
