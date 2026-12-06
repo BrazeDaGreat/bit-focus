@@ -17,6 +17,9 @@
  */
 
 import type { JSONContent } from "@tiptap/core";
+import { PAGE_KIND_META, pageEnvelopeDoc, resolveNoteKind, type NotePageKind } from "./note-pages/registry";
+
+export type { NotePageKind } from "./note-pages/registry";
 
 /** A page in the notes tree. */
 export interface Note {
@@ -25,6 +28,11 @@ export interface Note {
   title: string;
   /** Legacy discriminator. Every page is a document now; boards are read as documents. */
   type: "document" | "board";
+  /**
+   * Page kind (v0.26). Absent on notes, so older rows and older clients agree.
+   * Structured kinds store a JSON envelope in `content`; see `lib/note-pages`.
+   */
+  kind?: NotePageKind;
   /** Lucide icon name, picked with the same picker projects use. */
   icon?: string;
   /** Templates share the notes table but stay outside the regular page tree. */
@@ -202,10 +210,14 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Read a page body for the editor.
+ * Read a page body as a document.
  *
- * Returns a Tiptap JSON document when the content is one, HTML for legacy rows
- * (which Tiptap parses itself), and an empty document otherwise.
+ * Returns a Tiptap JSON document when the content is one, a readable flattened
+ * document for structured page kinds (journal, kanban...), HTML for legacy
+ * rows (which Tiptap parses itself), and an empty document otherwise.
+ *
+ * Structured bodies flatten one way only: never save this result back over a
+ * structured page.
  */
 export function parseNoteContent(content: string | undefined | null): JSONContent | string {
   const raw = (content ?? "").trim();
@@ -217,6 +229,8 @@ export function parseNoteContent(content: string | undefined | null): JSONConten
     } catch {
       /* Not JSON: fall through and treat as text. */
     }
+    const page = pageEnvelopeDoc(raw);
+    if (page) return page;
   }
   if (raw.startsWith("<")) return raw;
   return raw
@@ -296,3 +310,15 @@ export function noteHref(note: Pick<Note, "uid">): string {
 
 /** Icon shown for a page that has not picked one. */
 export const NOTE_ICON = "FileText";
+
+/** Kind of a page; unknown future kinds read as null (open them read-only). */
+export function noteKind(note: Pick<Note, "kind">): NotePageKind | null {
+  return resolveNoteKind(note);
+}
+
+/** The page's own icon, else its kind's icon. */
+export function noteIcon(note: Pick<Note, "icon" | "kind"> | undefined): string {
+  if (note?.icon) return note.icon;
+  const kind = note ? resolveNoteKind(note) : "note";
+  return kind ? PAGE_KIND_META[kind].icon : NOTE_ICON;
+}

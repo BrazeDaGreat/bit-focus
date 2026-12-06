@@ -7,7 +7,8 @@
  * and consistent styling across all components.
  * 
  * Features:
- * - Multiple theme variants (light, dark, amethyst, bluenight, amoled)
+ * - Multiple theme variants (see `THEMES` in `lib/ThemeManager.ts`)
+ * - Retired theme values (e.g. the old "amoled") rewritten to their successor
  * - System theme detection and automatic switching
  * - Persistent theme preferences across sessions
  * - Hydration-safe theme application
@@ -31,7 +32,24 @@
 "use client";
 
 import * as React from "react";
-import { ThemeProvider as NextThemesProvider } from "next-themes";
+import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
+import { normalizeThemeValue } from "@/lib/ThemeManager";
+
+/**
+ * Rewrite a retired stored theme to its successor.
+ *
+ * The class map already renders a retired value with its successor's look
+ * from the first paint; this makes the stored choice (which syncs and is
+ * backed up) and every picker's "active" state agree with it.
+ */
+function LegacyThemeMigration(): null {
+  const { theme, setTheme } = useTheme();
+  React.useEffect(() => {
+    const current = normalizeThemeValue(theme);
+    if (current && current !== theme) setTheme(current);
+  }, [theme, setTheme]);
+  return null;
+}
 
 /**
  * Application Theme Provider Component
@@ -62,7 +80,8 @@ import { ThemeProvider as NextThemesProvider } from "next-themes";
  *     amethyst: "amethyst",
  *     amethystoverloaded: "amethystoverloaded",
  *     bluenight: "bluenight",
- *     amoled: "amoled",
+ *     "amethyst-dark": "amethyst-dark",
+ *     "amoled-black": "amoled-black",
  *   }}
  *   defaultTheme="system"
  *   enableSystem={true}
@@ -82,5 +101,10 @@ export function ThemeProvider({
   children,
   ...props
 }: React.ComponentProps<typeof NextThemesProvider>): React.JSX.Element {
-  return <NextThemesProvider {...props}>{children}</NextThemesProvider>;
+  return (
+    <NextThemesProvider {...props}>
+      <LegacyThemeMigration />
+      {children}
+    </NextThemesProvider>
+  );
 }

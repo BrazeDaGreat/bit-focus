@@ -56,7 +56,7 @@ BIT Focus is designed around a practical daily loop:
 - Global pause and resume for the ambience mix
 - Embedded YouTube player on the Focus page
 - Floating notepad with quick jot (`J`), jot-to-task conversion, and global keyboard shortcuts (`Ctrl + K` / `⌘ + K` for the command palette, `?` for shortcuts)
-- 14 light, dark, AMOLED, pastel, and themed color schemes (plus System)
+- 17 light, dark, true-black AMOLED, and soft light/dark paired color schemes (plus System)
 - Feature toggles in Settings for hiding tools you do not use
 
 ### Notes, rewards, and personal workspace

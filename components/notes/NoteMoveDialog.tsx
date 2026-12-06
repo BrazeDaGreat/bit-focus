@@ -26,12 +26,12 @@ import {
   buildTree,
   descendantIds,
   isTrashed,
+  noteIcon,
   noteTitle,
   type Note,
   type NoteTreeNode,
 } from "@/lib/notes";
 import { cn } from "@/lib/utils";
-import { NOTE_ICON } from "@/lib/notes";
 
 interface Destination {
   key: string;
@@ -220,7 +220,7 @@ export function NoteMoveDialog({
             >
               {place.note ? (
                 <ProjectIcon
-                  name={place.note.icon || NOTE_ICON}
+                  name={noteIcon(place.note)}
                   className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                 />
               ) : (

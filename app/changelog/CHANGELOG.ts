@@ -3,6 +3,16 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
+## \`v0.25.4 (LTS)\` (2026-12-06) — Notes Page Types & Themes
+- Added: Built-in Notes page types via New page, including the existing Note alongside Journal, Timeline, Canvas, and Kanban.
+- Added: Dated Journal pages with a side editor and themed calendar.
+- Added: Timeline pages show named milestones and spans on one monthly calendar, with today’s events and the item list below. Select an event to open it, or select a date to filter the list.
+- Added: Canvas pages with inline rich text editing via double-click, draggable cards, and drawing or deleting connections on the board.
+- Added: Kanban pages with fast idea capture, columns, card movement, and full-note cards.
+- Fixed: Page history displays the saved content of earlier versions before you restore them.
+- Added: Pure-black AMOLED theme and paired Glacier, Apricot, Lavender, and Sage themes.
+- Changed: Renamed the previous AMOLED theme to Amethyst Dark, migrated Evergreen to Sage Dark and Nord/Blue Night to Glacier Dark, and widened the theme picker while retaining the light blue, orange, purple, and Amethyst+ palettes.
+
 ## \`v0.25.3-beta\` (2026-11-14) — Calendar Preferences & Settings
 - Fixed: Calendar zoom (Compact, Normal, or Expanded) and the selected day, week, or month view now survive refreshes and return visits on this device. Existing Show filters and session and planned-block styles are preserved. Calendar links still open the view they specify.
 - Changed: Settings shows one section at a time. Pick Profile, Account, Timer, Rewards, Notifications, Data, or Features from the list on the left (or the chips on phones) and only that section opens, so there is no long page to scroll through. Each entry still shows how that section is set up, and links such as Settings → Data open the right section.

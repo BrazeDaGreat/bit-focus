@@ -12,6 +12,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type JSX } from "react";
+import type { JSONContent } from "@tiptap/core";
 import dynamic from "next/dynamic";
 import { format, isToday, isYesterday } from "date-fns";
 import { ArrowLeft, History, RotateCcw } from "lucide-react";
@@ -23,7 +24,7 @@ import { useNotes } from "@/hooks/useNotes";
 import { listVersions } from "@/lib/note-history";
 import { noteSearchText } from "@/lib/note-search";
 import { noteContentJSON } from "@/lib/note-share";
-import { assetUidsIn, noteTitle, parseNoteContent, type Note, type NoteVersion } from "@/lib/notes";
+import { assetUidsIn, noteTitle, type Note, type NoteVersion } from "@/lib/notes";
 import { cn } from "@/lib/utils";
 
 const SharedNoteBody = dynamic(() => import("@/components/share/SharedNoteBody"), {
@@ -71,25 +72,25 @@ function PreviewSkeleton() {
 }
 
 function VersionPreview({ version }: { version: NoteVersion }): JSX.Element {
-  const content = useMemo(() => noteContentJSON(version.content), [version.content]);
-  const [assets, setAssets] = useState<Record<string, string> | null>(null);
+  const [preview, setPreview] = useState<{ content: JSONContent; assets: Record<string, string> } | "error" | null>(null);
 
   useEffect(() => {
     let active = true;
-    const parsed = parseNoteContent(version.content);
-    const uids = typeof parsed === "string" ? [] : [...assetUidsIn(parsed)];
-    void db.noteAssets.where("uid").anyOf(uids).toArray().then((rows) => {
-      if (active) setAssets(Object.fromEntries(rows.map((row) => [row.uid, row.dataUrl])));
-    }, () => { if (active) setAssets({}); });
+    void noteContentJSON(version.content).then(async (content) => {
+      const uids = [...assetUidsIn(content)];
+      const rows = uids.length ? await db.noteAssets.where("uid").anyOf(uids).toArray().catch(() => []) : [];
+      if (active) setPreview({ content, assets: Object.fromEntries(rows.map((row) => [row.uid, row.dataUrl])) });
+    }, () => { if (active) setPreview("error"); });
     return () => { active = false; };
   }, [version.content]);
 
-  if (!assets) return <PreviewSkeleton />;
+  if (!preview) return <PreviewSkeleton />;
+  if (preview === "error") return <p className="text-sm text-muted-foreground">This version could not be previewed.</p>;
   return (
     <SharedNoteBody
       key={version.id}
-      content={content}
-      assets={assets}
+      content={preview.content}
+      assets={preview.assets}
       outline={false}
       missingImageLabel="This image is no longer on this device"
     />

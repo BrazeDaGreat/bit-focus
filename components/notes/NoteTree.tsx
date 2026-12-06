@@ -52,16 +52,17 @@ import {
   buildTree,
   descendantIds,
   isTrashed,
+  noteIcon,
   noteTitle,
   type Note,
+  type NotePageKind,
   type NoteTreeNode,
 } from "@/lib/notes";
 import { cn } from "@/lib/utils";
 import { NoteMoveDialog } from "./NoteMoveDialog";
-import { NoteTemplateSubmenu, saveNoteAsTemplate } from "./NoteTemplates";
+import { NoteKindSubmenu, NoteTemplateSubmenu, saveNoteAsTemplate } from "./NoteTemplates";
 
 /** Default icon for a page without one. */
-import { NOTE_ICON } from "@/lib/notes";
 
 const EXPANDED_KEY = "bitfocus.notes.expanded";
 const INDENT = 14;
@@ -109,7 +110,7 @@ interface NoteTreeProps {
   selectedId?: number;
   onOpen: (note: Note) => void;
   /** Create a subpage, open it, and focus its title. */
-  onCreateChild: (parentId: number) => void;
+  onCreateChild: (parentId: number, kind?: NotePageKind) => void;
   onTrash: (note: Note) => void;
   onExport: (note: Note) => void;
   onHistory: (note: Note) => void;
@@ -250,9 +251,9 @@ export function NoteTree({
     }
   };
 
-  const addChild = (row: FlatRow) => {
+  const addChild = (row: FlatRow, kind?: NotePageKind) => {
     updateExpanded((next) => next.add(row.id));
-    onCreateChild(row.id);
+    onCreateChild(row.id, kind);
   };
 
   /** Shift a page one place among its siblings; focus stays on its row. */
@@ -505,12 +506,12 @@ export function NoteTree({
               }
               className="size-5 rounded-md bg-transparent text-current"
             >
-              <ProjectIcon name={note.icon || NOTE_ICON} className="size-4" />
+              <ProjectIcon name={noteIcon(note)} className="size-4" />
             </ProjectIconPicker>
           </span>
         ) : (
           <ProjectIcon
-            name={note.icon || NOTE_ICON}
+            name={noteIcon(note)}
             className={cn(
               "size-4 shrink-0",
               selected ? "text-primary" : "text-muted-foreground",
@@ -610,6 +611,12 @@ export function NoteTree({
                   <FilePlus2 className="size-4" />
                   Add subpage
                 </DropdownMenuItem>
+                <NoteKindSubmenu
+                  onPick={(kind) => {
+                    afterMenu.current = "keep";
+                    addChild(row, kind);
+                  }}
+                />
                 <NoteTemplateSubmenu parentId={id} onCreated={onOpen} />
                 <DropdownMenuItem onSelect={() => void saveNoteAsTemplate(note)}>
                   <FilePlus2 className="size-4" />
@@ -837,7 +844,7 @@ export function NoteSearchResults({
               )}
             >
               <ProjectIcon
-                name={note.icon || NOTE_ICON}
+                name={noteIcon(note)}
                 className={cn(
                   "mt-0.5 size-4 shrink-0",
                   selected ? "text-primary" : "text-muted-foreground",

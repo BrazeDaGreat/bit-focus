@@ -20,8 +20,7 @@ import { toast } from "sonner";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { useNotes } from "@/hooks/useNotes";
-import { isTrashed, noteTitle, type Note } from "@/lib/notes";
-import { NOTE_ICON } from "@/lib/notes";
+import { isTrashed, noteTitle, type Note, noteIcon } from "@/lib/notes";
 
 const QUIET_BUTTON =
   "flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50";
@@ -168,7 +167,7 @@ export function NoteTrash({
                 className="flex min-w-0 flex-1 basis-48 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                  <ProjectIcon name={note.icon || NOTE_ICON} className="size-4" />
+                  <ProjectIcon name={noteIcon(note)} className="size-4" />
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">
@@ -208,7 +207,7 @@ export function NoteTrash({
       {templates.length > 0 && <details className="mt-6 rounded-xl bg-muted/40 p-3">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Deleted templates · {templates.length}</summary>
         <ul className="mt-2 space-y-1">{templates.map((template) => <li key={template.uid} className="flex min-w-0 items-center gap-2">
-          <ProjectIcon name={template.icon || NOTE_ICON} className="size-4 shrink-0 text-muted-foreground" />
+          <ProjectIcon name={noteIcon(template)} className="size-4 shrink-0 text-muted-foreground" />
           <button type="button" onClick={() => onOpen(template)} className="min-w-0 flex-1 truncate text-left text-sm focus-visible:outline-2 focus-visible:outline-primary">{noteTitle(template)}</button>
           <button type="button" onClick={() => void restorePage(template)} className={QUIET_BUTTON}><RotateCcw className="size-3.5" />Restore</button>
           <button type="button" aria-label={`Delete template ${noteTitle(template)} forever`} title="Delete forever" onClick={() => setConfirm(template)} className={`${QUIET_BUTTON} w-9 justify-center px-0`}><Trash2 className="size-3.5" /></button>

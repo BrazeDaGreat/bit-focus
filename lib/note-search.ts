@@ -1,5 +1,6 @@
 import { descriptionText } from "./tasks";
 import { isTrashed, noteTitle, type Note } from "./notes";
+import { pageEnvelopeDoc } from "./note-pages/registry";
 
 export function matchesNoteSearch(value: string, query: string, keywords: string[] = []) {
   const text = [value, ...keywords].join(" ").toLocaleLowerCase();
@@ -12,7 +13,8 @@ export function noteSearchText(content?: string): string {
   let text = raw;
   if (raw.startsWith("{")) {
     try {
-      const doc: unknown = JSON.parse(raw);
+      // Structured pages (kanban, journal...) search their readable form.
+      const doc: unknown = pageEnvelopeDoc(raw) ?? JSON.parse(raw);
       const parts: string[] = [];
       const stack: unknown[] = [doc];
       while (stack.length) {

@@ -41,9 +41,13 @@ import {
   childrenOf,
   isTrashed,
   noteHref,
+  noteKind,
   noteTitle,
   type Note,
+  type NotePageKind,
 } from "@/lib/notes";
+import { isNotePageKind, PAGE_KIND_META } from "@/lib/note-pages/registry";
+import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { cn } from "@/lib/utils";
 import { exportNoteToPdf } from "@/lib/note-export";
 import { noteContentJSON } from "@/lib/note-share";
@@ -61,6 +65,8 @@ import { NoteTrash, TrashedBanner, restorePage, trashedRoots } from "./NoteTrash
 import { NoteEditorSkeleton, NotesSkeleton } from "./NotesSkeleton";
 import { NoteBacklinks } from "./NoteBacklinks";
 import { NoteCreateMenu, NoteTemplates, saveNoteAsTemplate } from "./NoteTemplates";
+import { PageHost } from "./pages/PageHost";
+import { PAGE_EDITORS } from "./pages/registry";
 
 const NoteEditor = dynamic(() => import("./NoteEditor"), {
   ssr: false,
@@ -127,6 +133,9 @@ export function NotesWorkspace() {
   const pageUid = params.get("page");
   const trashView = params.get("view") === "trash";
   const wantsNew = params.get("new") === "1";
+  // `?new=1&kind=kanban` creates a page of that kind.
+  const wantedKind = params.get("kind");
+  const newKind: NotePageKind = isNotePageKind(wantedKind) ? wantedKind : "note";
   const note = pageUid ? notes.find((n) => n.uid === pageUid) : undefined;
   const trashed = note ? isTrashed(note) : false;
 
@@ -184,12 +193,12 @@ export function NotesWorkspace() {
 
   const createPage = async (
     parentId: number | null,
-    { replace = false } = {},
+    { replace = false, kind = "note" }: { replace?: boolean; kind?: NotePageKind } = {},
   ) => {
     if (creating.current) return;
     creating.current = true;
     try {
-      const created = await useNotes.getState().createNote({ parentId });
+      const created = await useNotes.getState().createNote({ parentId, kind });
       setFocusTitleUid(created.uid ?? null);
       setQuery("");
       navigateNotes(noteHref(created), replace);
@@ -223,18 +232,25 @@ export function NotesWorkspace() {
     }
   };
 
+  /** The open page may have edits still waiting on autosave. */
+  const liveContent = async (target: Note): Promise<string | undefined> => {
+    if (target.uid === note?.uid) {
+      if (editorRef.current && !editorRef.current.isDestroyed)
+        return JSON.stringify(editorRef.current.getJSON());
+      // Structured pages save through their host: flush, then read the row.
+      await flushNote();
+    }
+    return (useNotes.getState().notes.find((n) => n.id === target.id) ?? target).content;
+  };
+
   const exportPdf = async (target: Note) => {
     if (exporting) return;
     setExporting(true);
     try {
+      const content = await liveContent(target);
       const latest =
         useNotes.getState().notes.find((n) => n.id === target.id) ?? target;
-      // The open page may have keystrokes still waiting on autosave.
-      const live =
-        target.uid === note?.uid && editorRef.current && !editorRef.current.isDestroyed
-          ? JSON.stringify(editorRef.current.getJSON())
-          : latest.content;
-      await exportNoteToPdf({ ...latest, content: live });
+      await exportNoteToPdf({ ...latest, content });
     } catch (error) {
       toast.error(
         error instanceof Error && error.message
@@ -255,8 +271,8 @@ export function NotesWorkspace() {
   // `?new=1` (sidebar, command palette) creates a root page and opens it.
   useEffect(() => {
     if (!loaded || !wantsNew || disabled) return;
-    void createPage(null, { replace: true });
-  }, [loaded, wantsNew, disabled]);
+    void createPage(null, { replace: true, kind: newKind });
+  }, [loaded, wantsNew, disabled, newKind]);
 
   // On desktop an empty URL opens the most recently edited page. Phones keep
   // the tree as their first screen.
@@ -356,7 +372,7 @@ export function NotesWorkspace() {
 
   const newPageButton = (
     <NoteCreateMenu
-      onCreate={() => void createPage(null)}
+      onCreate={(kind) => void createPage(null, { kind })}
       onCreated={openCreated}
       className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
     >
@@ -376,13 +392,63 @@ export function NotesWorkspace() {
       </>
     );
   } else if (note) {
+    const kind = noteKind(note);
+    const layout = kind && kind !== "note" ? PAGE_EDITORS[kind].layout : "document";
+    const kindChip = kind !== "note" && (
+      <span className="ml-1 hidden h-6 items-center gap-1.5 rounded-md bg-muted/60 px-2 text-[11px] text-muted-foreground sm:inline-flex">
+        {kind && <ProjectIcon name={PAGE_KIND_META[kind].icon} className="size-3.5" />}
+        {kind ? PAGE_KIND_META[kind].label : "Unknown page type"}
+      </span>
+    );
+    const body =
+      kind === "note" ? (
+        <NoteEditor
+          // Remount when the page enters or leaves Trash: flipping
+          // read-only on a live editor tears out its floating menus.
+          key={`${note.uid}:${trashed}`}
+          note={note}
+          readOnly={trashed}
+          editorRef={editorRef}
+          flushRef={flushRef}
+          onStatusChange={(next) =>
+            setEditorState((current) => ({
+              uid: note.uid,
+              status: next,
+              words: current.uid === note.uid ? current.words : undefined,
+            }))
+          }
+          onStats={({ words: count }) =>
+            setEditorState((current) => ({
+              uid: note.uid,
+              status: current.uid === note.uid ? current.status : "saved",
+              words: count,
+            }))
+          }
+        />
+      ) : kind ? (
+        <PageHost
+          key={`${note.uid}:${trashed}`}
+          note={note}
+          kind={kind}
+          readOnly={trashed}
+          flushRef={flushRef}
+          onStatusChange={(next) => setEditorState({ uid: note.uid, status: next })}
+        />
+      ) : (
+        <div className="rounded-xl bg-muted/40 p-5">
+          <p className="text-sm font-medium">This page type needs a newer version</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Update BIT Focus to open it. It stays untouched until then.
+          </p>
+        </div>
+      );
     page = (
       <>
         <NoteToolbar
-          leading={leading}
+          leading={<>{leading}{kindChip}</>}
           status={status}
           words={words}
-          readOnly={trashed}
+          readOnly={trashed || !kind}
           exporting={exporting}
           onExport={() => void exportPdf(note)}
           onShare={!trashed && !note.isTemplate && note.uid ? () => setSharingUid(note.uid ?? null) : undefined}
@@ -392,9 +458,9 @@ export function NotesWorkspace() {
           onTrash={() => void trashPage(note)}
           isTemplate={note.isTemplate}
           pageId={note.id}
-          onSaveTemplate={() => void saveNoteAsTemplate({ ...note, content: editorRef.current && !editorRef.current.isDestroyed ? JSON.stringify(editorRef.current.getJSON()) : note.content })}
+          onSaveTemplate={() => void liveContent(note).then((content) => saveNoteAsTemplate({ ...note, content }))}
         />
-        <div className="mx-auto w-full max-w-5xl px-5 pt-4 sm:px-8 sm:pt-10">
+        <div className="mx-auto w-full max-w-5xl shrink-0 px-5 pt-4 sm:px-8 sm:pt-10">
           {note.isTemplate && <p className="mb-6 flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><FilePlus2 className="size-3.5" />Editing template<span className="hidden sm:inline">· Changes apply to future pages</span></p>}
           {trashed && (
             <TrashedBanner
@@ -416,31 +482,10 @@ export function NotesWorkspace() {
               setTitleStatus({ uid: note.uid, status: next })
             }
           />
-          <div className="min-h-[40vh] pb-8">
-            <NoteEditor
-              // Remount when the page enters or leaves Trash: flipping
-              // read-only on a live editor tears out its floating menus.
-              key={`${note.uid}:${trashed}`}
-              note={note}
-              readOnly={trashed}
-              editorRef={editorRef}
-              flushRef={flushRef}
-              onStatusChange={(next) =>
-                setEditorState((current) => ({
-                  uid: note.uid,
-                  status: next,
-                  words: current.uid === note.uid ? current.words : undefined,
-                }))
-              }
-              onStats={({ words: count }) =>
-                setEditorState((current) => ({
-                  uid: note.uid,
-                  status: current.uid === note.uid ? current.status : "saved",
-                  words: count,
-                }))
-              }
-            />
-          </div>
+          {layout === "document" && <div className="min-h-[40vh] pb-8">{body}</div>}
+        </div>
+        {layout === "wide" && <div className="min-h-[40vh] w-full min-w-0 shrink-0 px-3 pb-8 sm:px-6">{body}</div>}
+        <div className="mx-auto w-full max-w-5xl px-5 sm:px-8">
           <NoteSubpages pages={subpages} onOpen={open} />
           {!trashed && !note.isTemplate && note.uid && <NoteBacklinks uid={note.uid} onOpen={open} />}
         </div>
@@ -535,7 +580,7 @@ export function NotesWorkspace() {
             <PanelLeftClose className="size-4" />
           </button>
           <NoteCreateMenu
-            onCreate={() => void createPage(null)}
+            onCreate={(kind) => void createPage(null, { kind })}
             onCreated={openCreated}
             className={QUIET_ICON_BUTTON}
           >
@@ -585,7 +630,7 @@ export function NotesWorkspace() {
               notes={notes}
               selectedId={note?.id}
               onOpen={open}
-              onCreateChild={(parentId) => void createPage(parentId)}
+              onCreateChild={(parentId, kind) => void createPage(parentId, { kind })}
               onTrash={(target) => void trashPage(target)}
               onExport={(target) => void exportPdf(target)}
               onHistory={(target) => { open(target); setHistoryUid(target.uid ?? null); }}

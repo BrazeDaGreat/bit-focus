@@ -2,6 +2,7 @@
 import type { JSONContent } from "@tiptap/core";
 import db from "./db";
 import { assetUidsIn, parseNoteContent, type Note, type NoteAsset } from "./notes";
+import { detectPageEnvelope } from "./note-pages/registry";
 
 /** Include pending editor/title journals when a row menu copies an open page. */
 export function noteCopySource(note: Note): Note {
@@ -13,6 +14,8 @@ export function noteCopySource(note: Note): Note {
 
 export async function prepareNoteCopy(content: string | undefined, noteUid: string): Promise<{ content: string; assets: NoteAsset[] }> {
   const parsed = parseNoteContent(content);
+  // Structured pages flatten for reading; copy the envelope itself so the kind survives.
+  const envelope = detectPageEnvelope(content);
   const references = typeof parsed === "string"
     ? new Set([...parsed.matchAll(/data-asset=["']([^"']+)["']/g)].map((match) => match[1]))
     : assetUidsIn(parsed);
@@ -28,6 +31,13 @@ export async function prepareNoteCopy(content: string | undefined, noteUid: stri
     void _id;
     const now = new Date();
     assets.push({ ...fields, uid: nextUid, noteUid, createdAt: now, updatedAt: now });
+  }
+  if (envelope) {
+    // Asset uids are UUIDs, so any string equal to one is that reference.
+    const swap = (value: unknown): unknown => typeof value === "string" ? remap.get(value) ?? value
+      : Array.isArray(value) ? value.map(swap)
+      : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, swap(item)])) : value;
+    return { content: JSON.stringify(swap(envelope.raw)), assets };
   }
   if (typeof parsed === "string") return { content: parsed.replace(/(data-asset=["'])([^"']+)(["'])/g, (_match, start, uid, end) => `${start}${remap.get(uid) ?? uid}${end}`), assets };
   const rewrite = (node: JSONContent): JSONContent => ({

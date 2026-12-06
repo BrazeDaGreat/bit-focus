@@ -34,7 +34,7 @@ import {
 import { BsStars } from "react-icons/bs";
 import { IoIosTimer } from "react-icons/io";
 import { FaReadme, FaUser, FaChevronRight, FaGear, FaMagnifyingGlass, FaFileLines } from "react-icons/fa6";
-import { THEMES, type ThemeDefinition } from "@/lib/ThemeManager";
+import { THEMES, getTheme, type ThemeDefinition } from "@/lib/ThemeManager";
 import { useTheme } from "next-themes";
 import AccountAvatar from "./auth/AccountAvatar";
 import { useAuth } from "@/hooks/useAuth";
@@ -359,7 +359,7 @@ function ThemeIconButton(): JSX.Element {
   const { isMobile } = useSidebar();
 
   useEffect(() => {
-    const foundTheme = THEMES.find((t) => t.value === theme);
+    const foundTheme = getTheme(theme);
     setCurrentTheme(foundTheme || systemTheme);
   }, [theme, setTheme]);
 
@@ -430,7 +430,7 @@ function ThemeIconButton(): JSX.Element {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent side="top" align="start" className="max-h-(--radix-popover-content-available-height) w-72 max-w-(--radix-popover-content-available-width) overflow-y-auto overscroll-contain rounded-xl p-1.5">
+      <PopoverContent side="top" align="start" className="max-h-(--radix-popover-content-available-height) w-96 max-w-(--radix-popover-content-available-width) overflow-y-auto overscroll-contain rounded-xl p-1.5">
         {themeOptions}
       </PopoverContent>
     </Popover>
