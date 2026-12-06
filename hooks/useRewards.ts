@@ -24,6 +24,7 @@ import type { RewardItem, RewardTransaction, RewardTxKind, SpecialDiscount } fro
 import { mintUid } from "@/lib/sync/tracker";
 import { sendMessage } from "@/lib/webhook";
 import { useConfig } from "@/hooks/useConfig";
+import type { FocusSession } from "@/hooks/useFocus";
 import { rewardSettings, useRewardSettings } from "@/hooks/useRewardSettings";
 import {
   LEGACY_ICON_IDS,
@@ -38,6 +39,7 @@ import {
   priceOf,
   rateFor,
   shortfall,
+  type RewardSettings,
 } from "@/lib/rewards";
 
 const UNDO_WINDOW_MS = 8000;
@@ -99,6 +101,10 @@ interface RewardsState {
    * @returns Hundredths credited (before repayments).
    */
   earn: (input: { seconds: number; tag?: string; completionId: string }) => Promise<number>;
+  /** Save a manual focus session and its earnings together. */
+  saveRewardedSession: (session: FocusSession & { uid: string }) => Promise<{ id: number; amount: number }>;
+  /** Delete a just-added manual session and reverse that save's ledger entries. */
+  undoRewardedSession: (id: number, sessionUid: string) => Promise<FocusSession | undefined>;
   /** Add gems by hand, with an Undo toast. */
   addGems: (amount: number, note?: string) => Promise<void>;
   /** Throw away gems, never more than the balance. False when refused. */
@@ -185,6 +191,31 @@ function byTime(a: RewardTransaction, b: RewardTransaction): number {
   return a.at.getTime() - b.at.getTime();
 }
 
+/** Write earnings and repayments within a read-write ledger transaction. */
+async function writeEarnings(
+  uid: string,
+  seconds: number,
+  tag: string | undefined,
+  settings: RewardSettings,
+): Promise<RewardTransaction[]> {
+  const amount = earnedFor(seconds, rateFor(tag, settings));
+  if (amount <= 0 || await db.rewardLedger.where("uid").equals(uid).first()) return [];
+
+  const loans = await db.rewardLedger.where("kind").anyOf("loan", "repay").toArray();
+  const rows = [
+    txRow("earn", amount, uid, { uid, tag, seconds }),
+    ...autoRepayments(amount, loans).map((repay) =>
+      txRow("repay", -repay.amount, uid, {
+        uid: `${uid}-repay-${repay.loanUid}`,
+        loanUid: repay.loanUid,
+        note: "From earnings",
+      }),
+    ),
+  ];
+  await db.rewardLedger.bulkAdd(rows);
+  return rows;
+}
+
 let loadInFlight: Promise<void> | null = null;
 
 export const useRewards = create<RewardsState>((set, get) => {
@@ -199,6 +230,25 @@ export const useRewards = create<RewardsState>((set, get) => {
         action: { label: "Undo", onClick: () => void get().undo(group) },
       });
     }
+  }
+
+  function publishEarnings(rows: RewardTransaction[], settings: RewardSettings): number {
+    const earning = rows[0];
+    if (!earning) return 0;
+    const { amount, tag } = earning;
+    set((state) => ({ ledger: [...state.ledger, ...rows].sort(byTime) }));
+    if (settings.webhookEarn && amount >= settings.webhookEarnMin) {
+      postWebhook([
+        `💎 **Gems earned**`,
+        `➕ **Earned:** ${formatGems(amount)} gems${tag ? ` on \`#${tag}\`` : ""}`,
+        `💰 **Balance:** ${formatGems(balanceOf(get().ledger))} gems`,
+      ]);
+    }
+    return amount;
+  }
+
+  function forgetGroup(group: string): void {
+    set((state) => ({ ledger: state.ledger.filter((tx) => tx.group !== group) }));
   }
 
   return {
@@ -396,33 +446,34 @@ export const useRewards = create<RewardsState>((set, get) => {
     earn: async ({ seconds, tag, completionId }) => {
       await get().ensureLoaded();
       const settings = rewardSettings();
-      const amount = earnedFor(seconds, rateFor(tag, settings));
-      if (amount <= 0) return 0;
-      const uid = `earn-${completionId}`;
-      if (get().ledger.some((tx) => tx.uid === uid)) return 0;
-      const rows = [
-        { ...txRow("earn", amount, uid, { tag, seconds }), uid },
-        ...autoRepayments(amount, get().ledger).map((repay) => ({
-          ...txRow("repay", -repay.amount, uid, { loanUid: repay.loanUid, note: "From earnings" }),
-          uid: `${uid}-repay-${repay.loanUid}`,
-        })),
-      ];
-      try {
-        await db.rewardLedger.bulkAdd(rows);
-      } catch (error) {
-        // The unique uid refuses a second credit for the same session.
-        if ((error as { name?: string })?.name === "BulkError" || (error as { name?: string })?.name === "ConstraintError") return 0;
-        throw error;
-      }
-      set((state) => ({ ledger: [...state.ledger, ...rows].sort(byTime) }));
-      if (settings.webhookEarn && amount >= settings.webhookEarnMin) {
-        postWebhook([
-          `💎 **Gems earned**`,
-          `➕ **Earned:** ${formatGems(amount)} gems${tag ? ` on \`#${tag}\`` : ""}`,
-          `💰 **Balance:** ${formatGems(balanceOf(get().ledger))} gems`,
-        ]);
-      }
-      return amount;
+      const rows = await db.transaction("rw", db.rewardLedger, () =>
+        writeEarnings(`earn-${completionId}`, seconds, tag, settings),
+      );
+      return publishEarnings(rows, settings);
+    },
+
+    saveRewardedSession: async (session) => {
+      await get().ensureLoaded();
+      const settings = rewardSettings();
+      const seconds = (session.endTime.getTime() - session.startTime.getTime()) / 1000;
+      const { id, rows } = await db.transaction("rw", db.focus, db.rewardLedger, async () => {
+        const id = await db.focus.add(session);
+        const rows = await writeEarnings(`earn-manual-${session.uid}`, seconds, session.tag, settings);
+        return { id, rows };
+      });
+      return { id, amount: publishEarnings(rows, settings) };
+    },
+
+    undoRewardedSession: async (id, sessionUid) => {
+      const group = `earn-manual-${sessionUid}`;
+      const removed = await db.transaction("rw", db.focus, db.rewardLedger, async () => {
+        const session = await db.focus.get(id);
+        if (session?.uid === sessionUid) await db.focus.delete(id);
+        await db.rewardLedger.where("group").equals(group).delete();
+        return session?.uid === sessionUid ? session : undefined;
+      });
+      forgetGroup(group);
+      return removed;
     },
 
     addGems: async (amount, note) => {
@@ -474,7 +525,7 @@ export const useRewards = create<RewardsState>((set, get) => {
     undo: async (group) => {
       try {
         await db.rewardLedger.where("group").equals(group).delete();
-        set((state) => ({ ledger: state.ledger.filter((tx) => tx.group !== group) }));
+        forgetGroup(group);
         toast("Undone");
       } catch (error) {
         console.error("Failed to undo:", error);

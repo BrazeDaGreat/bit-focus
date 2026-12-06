@@ -12,17 +12,21 @@
  */
 
 import { Button } from "@/components/ui/button";
+import { GemIcon } from "@/components/rewards/Gem";
 import { DialogFooter } from "@/components/ui/dialog";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { addSessionWithUndo } from "@/lib/focusUndo";
+import { earnedFor, formatGems, GEM, rateFor } from "@/lib/rewards";
+import { useRewardSettings } from "@/hooks/useRewardSettings";
 import { useTag } from "@/hooks/useTag";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { JSX } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch, type SubmitHandler } from "react-hook-form";
 import { FaPlus } from "react-icons/fa6";
+import { toast } from "sonner";
 import { z } from "zod";
 import dayjs from "dayjs";
 
@@ -87,27 +91,40 @@ const getDefaults = (): FormData => {
  */
 export default function ManualSessionDialog(): JSX.Element {
   const { savedTags } = useTag();
+  const rewardSettings = useRewardSettings();
   const [open, setOpen] = useState(false);
+  const saving = useRef(false);
 
   const {
     control,
     handleSubmit,
     setValue,
-    formState: { errors },
+    formState: { errors, isSubmitting },
     reset,
   } = useForm<FormData>({
     resolver: zodResolver(formSchema),
     defaultValues: getDefaults(),
   });
 
+  const [tag, minutes, seconds] = useWatch({ control, name: ["tag", "minutes", "seconds"] });
+  const duration = Number(minutes) * 60 + Number(seconds);
+  const gemAmount = Number.isFinite(duration) && duration > 0
+    ? earnedFor(duration, rateFor(tag, rewardSettings))
+    : 0;
+
   const handleOpenChange = (nextOpen: boolean): void => {
+    if (saving.current) return;
     setOpen(nextOpen);
     if (nextOpen) {
       reset(getDefaults());
     }
   };
 
-  const onSubmit = (data: FormData): void => {
+  const onSubmit: SubmitHandler<FormData> = async (data, event) => {
+    if (saving.current) return;
+    const submitter = (event?.nativeEvent as SubmitEvent | undefined)?.submitter;
+    const includeGems = submitter?.getAttribute("value") === "with-gems";
+
     // Convert 12-hour format to 24-hour format
     let hour24 = data.startHour;
     if (data.startPeriod === "AM") {
@@ -116,15 +133,28 @@ export default function ManualSessionDialog(): JSX.Element {
       hour24 = data.startHour === 12 ? 12 : data.startHour + 12;
     }
 
-    const startTime = new Date(data.startDate);
+    const startTime = new Date(`${data.startDate}T00:00:00`);
     startTime.setHours(hour24, data.startMinute, 0, 0);
 
     const endTime = new Date(
       startTime.getTime() + data.minutes * 60000 + data.seconds * 1000,
     );
 
-    void addSessionWithUndo(data.tag, startTime, endTime);
-    setOpen(false);
+    if (!Number.isFinite(endTime.getTime())) {
+      toast.error("Enter a valid start date and duration.");
+      return;
+    }
+
+    saving.current = true;
+    try {
+      await addSessionWithUndo(data.tag, startTime, endTime, includeGems);
+      setOpen(false);
+    } catch (error) {
+      console.error("Failed to add manual focus session:", error);
+      toast.error("Couldn't save the session. Try again.");
+    } finally {
+      saving.current = false;
+    }
   };
 
   return (
@@ -334,17 +364,32 @@ export default function ManualSessionDialog(): JSX.Element {
             </div>
           </div>
 
-          <DialogFooter className="grid grid-cols-2 gap-3 md:flex">
+          <DialogFooter className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             <Button
               variant="outline"
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
+              disabled={isSubmitting}
               className="h-12 rounded-full md:h-9 md:rounded-md"
             >
               Cancel
             </Button>
-            <Button type="submit" className="h-12 rounded-full md:h-9 md:rounded-md">
+            <Button
+              variant="outline"
+              type="submit"
+              disabled={isSubmitting}
+              className="h-12 rounded-full md:h-9 md:rounded-md"
+            >
               Add session
+            </Button>
+            <Button
+              type="submit"
+              value="with-gems"
+              disabled={isSubmitting}
+              className="col-span-2 h-12 rounded-full md:h-9 md:rounded-md"
+            >
+              <GemIcon />
+              Add with {formatGems(gemAmount)} {gemAmount === GEM ? "gem" : "gems"}
             </Button>
           </DialogFooter>
       </form>

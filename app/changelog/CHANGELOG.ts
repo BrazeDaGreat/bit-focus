@@ -12,6 +12,7 @@ const CHANGELOG = `
 - Fixed: Page history displays the saved content of earlier versions before you restore them.
 - Added: Pure-black AMOLED theme and paired Glacier, Apricot, Lavender, and Sage themes.
 - Changed: Renamed the previous AMOLED theme to Amethyst Dark, migrated Evergreen to Sage Dark and Nord/Blue Night to Glacier Dark, and widened the theme picker while retaining the light blue, orange, purple, and Amethyst+ palettes.
+- Added: Manual focus sessions can earn gems. The manual entry form shows how much you can earn based on the duration and tag rate, and lets you choose whether to collect it. Undo removes the session and reverses its rewards.
 
 ## \`v0.25.3-beta\` (2026-11-14) — Calendar Preferences & Settings
 - Fixed: Calendar zoom (Compact, Normal, or Expanded) and the selected day, week, or month view now survive refreshes and return visits on this device. Existing Show filters and session and planned-block styles are preserved. Calendar links still open the view they specify.
