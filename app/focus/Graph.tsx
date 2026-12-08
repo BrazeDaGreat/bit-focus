@@ -23,7 +23,7 @@
  * @since v0.2.0-alpha
  */
 
-import React, { type JSX, useState } from "react";
+import React, { type JSX, type ReactElement, useState } from "react";
 import {
   BarChart,
   Bar,
@@ -673,23 +673,23 @@ const Graph: React.FC = (): JSX.Element => {
  * @example
  * ```tsx
  * // Used in focus session lists or dashboards
- * <GraphDialog />
+ * <GraphDialog trigger={<Button>Details</Button>} />
  * ```
  *
  * @see {@link Graph} for the main graph component
  */
-export default function GraphDialog(): JSX.Element {
+export default function GraphDialog({
+  trigger,
+}: {
+  trigger: ReactElement;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
 
   return (
     <ResponsiveDialog
       open={open}
       onOpenChange={setOpen}
-      trigger={
-        <Button size={"sm"} variant={"outline"}>
-          <FaChartBar /> Details
-        </Button>
-      }
+      trigger={trigger}
       title="Focus history"
       description="See a summary of your focus time across days, weeks, and months."
       contentClassName="max-h-[94dvh]"

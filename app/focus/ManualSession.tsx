@@ -23,9 +23,8 @@ import { useRewardSettings } from "@/hooks/useRewardSettings";
 import { useTag } from "@/hooks/useTag";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRef, useState } from "react";
-import type { JSX } from "react";
+import type { JSX, ReactElement } from "react";
 import { Controller, useForm, useWatch, type SubmitHandler } from "react-hook-form";
-import { FaPlus } from "react-icons/fa6";
 import { toast } from "sonner";
 import { z } from "zod";
 import dayjs from "dayjs";
@@ -76,7 +75,7 @@ const getDefaults = (): FormData => {
 /**
  * Manual Session Dialog
  *
- * Renders a "Manual" trigger button and a dialog form for logging a
+ * Renders a trigger button and a dialog form for logging a
  * focus session that was missed. On save, the session is persisted via
  * the useFocus store and appears in the session log immediately.
  *
@@ -85,11 +84,14 @@ const getDefaults = (): FormData => {
  *
  * @example
  * ```tsx
- * // Next to the Details button in the session log header
- * <ManualSessionDialog />
+ * <ManualSessionDialog trigger={<Button>Add manual</Button>} />
  * ```
  */
-export default function ManualSessionDialog(): JSX.Element {
+export default function ManualSessionDialog({
+  trigger,
+}: {
+  trigger: ReactElement;
+}): JSX.Element {
   const { savedTags } = useTag();
   const rewardSettings = useRewardSettings();
   const [open, setOpen] = useState(false);
@@ -161,11 +163,7 @@ export default function ManualSessionDialog(): JSX.Element {
     <ResponsiveDialog
       open={open}
       onOpenChange={handleOpenChange}
-      trigger={
-        <Button size={"sm"} variant={"outline"}>
-          <FaPlus /> Manual
-        </Button>
-      }
+      trigger={trigger}
       title="Add session manually"
       description="Log a focus session you forgot to record with the timer."
       contentClassName="max-h-[94dvh]"

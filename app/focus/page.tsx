@@ -14,7 +14,7 @@
  *   colour and keeps sweeping, because a goal is a target, not a stop.
  * - With no goal set, standard sweeps once per hour of the session.
  *
- * Session history opens from the dock.
+ * Session history and manual entry open from the timer stage.
  */
 
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,7 @@ import { FaPause, FaPlay, FaTrash, FaYoutube } from "react-icons/fa";
 import {
   FaArrowRightLong,
   FaBullseye,
+  FaChartBar,
   FaChevronDown,
   FaEllipsis,
   FaHashtag,
@@ -72,6 +73,7 @@ import { useRouter } from "next/navigation";
 import {
   type JSX,
   type ReactNode,
+  memo,
   useEffect,
   useState,
   useMemo,
@@ -80,6 +82,8 @@ import dayjs from "dayjs";
 
 /** How many sessions the page keeps on screen before sending you to the table. */
 const RECENT_SESSION_COUNT = 5;
+const SESSION_ACTION_BUTTON =
+  "h-10 rounded-lg px-2 text-xs text-muted-foreground has-[>svg]:px-2";
 
 // ── Focus Page ─────────────────────────────────────────────────────────────────
 
@@ -121,6 +125,7 @@ export default function Focus(): JSX.Element {
           <div className="flex h-16 w-full max-w-md shrink-0 items-center justify-center">
             <FocusBlockRow />
           </div>
+          <FocusSessionActions sessions={focusSessions} />
           {showYouTube && (
             <div className="w-full max-w-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
               <YouTubePlayer onClose={() => setShowYouTube(false)} />
@@ -197,7 +202,7 @@ export default function Focus(): JSX.Element {
           </div>
 
           {/* Session tools */}
-          <div className="grid grid-cols-[4rem_repeat(3,2.5rem)] items-center gap-1 justify-self-center @xl:col-start-2 @xl:row-start-1 @xl:justify-self-end @5xl:col-start-3">
+          <div className="grid grid-cols-[4rem_repeat(2,2.5rem)] items-center gap-1 justify-self-center @xl:col-start-2 @xl:row-start-1 @xl:justify-self-end @5xl:col-start-3">
             {state.mode === "pomodoro" && hasElapsed && (
               <DockButton
                 onClick={() => extend()}
@@ -209,22 +214,11 @@ export default function Focus(): JSX.Element {
               </DockButton>
             )}
 
-            <ResponsiveDialog
-              title="Recent sessions"
-              contentClassName="max-h-[90dvh]"
-              dialogContentClassName="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
-              trigger={
-                <Button variant="ghost" size="icon" className="col-start-2 size-10 text-muted-foreground" aria-label="Recent sessions" title="Recent sessions">
-                  <FaClockRotateLeft className="size-3.5" />
-                </Button>
-              }
-            >
-              <RecentSessions sessions={focusSessions} />
-            </ResponsiveDialog>
             <DockButton
               active={showYouTube}
               onClick={() => setShowYouTube((v) => !v)}
               title={showYouTube ? "Hide music" : "Show music"}
+              className="col-start-2"
               icon={
                 <FaYoutube
                   className={cn("size-3.5", showYouTube && "text-red-500")}
@@ -762,7 +756,51 @@ function GoalPill(): JSX.Element {
   );
 }
 
-// ── Recent sessions ───────────────────────────────────────────────────────────
+// ── Session actions ───────────────────────────────────────────────────────────
+
+const FocusSessionActions = memo(function FocusSessionActions({
+  sessions,
+}: {
+  sessions: FocusSession[];
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Focus sessions"
+      className="flex flex-wrap justify-center gap-x-1"
+    >
+      <ResponsiveDialog
+        title="Recent sessions"
+        contentClassName="max-h-[90dvh]"
+        dialogContentClassName="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+        trigger={
+          <Button variant="ghost" size="sm" className={SESSION_ACTION_BUTTON}>
+            <FaClockRotateLeft className="size-3.5" aria-hidden="true" />
+            Recent sessions
+          </Button>
+        }
+      >
+        <RecentSessions sessions={sessions} />
+      </ResponsiveDialog>
+      <GraphDialog
+        trigger={
+          <Button variant="ghost" size="sm" className={SESSION_ACTION_BUTTON}>
+            <FaChartBar className="size-3.5" aria-hidden="true" />
+            Details
+          </Button>
+        }
+      />
+      <ManualSessionDialog
+        trigger={
+          <Button variant="ghost" size="sm" className={SESSION_ACTION_BUTTON}>
+            <FaPlus className="size-3.5" aria-hidden="true" />
+            Add manual
+          </Button>
+        }
+      />
+    </div>
+  );
+});
 
 function RecentSessions({ sessions }: { sessions: FocusSession[] }): JSX.Element {
   const router = useRouter();
@@ -790,26 +828,22 @@ function RecentSessions({ sessions }: { sessions: FocusSession[] }): JSX.Element
                 }`}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <ManualSessionDialog />
-          <GraphDialog />
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5 rounded-lg text-xs"
-            onClick={() => router.push("/focus-table")}
-          >
-            All sessions
-            <FaArrowRightLong className="size-2.5" />
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 gap-1.5 rounded-lg text-xs"
+          onClick={() => router.push("/focus-table")}
+        >
+          All sessions
+          <FaArrowRightLong className="size-2.5" />
+        </Button>
       </div>
 
       {sessions.length === 0 ? (
         <div className="rounded-xl bg-muted/40 px-4 py-6">
           <p className="text-sm font-medium">No sessions yet</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Start the timer above, or add a session you tracked elsewhere.
+            Start the timer or use Add manual to log a session you tracked elsewhere.
           </p>
         </div>
       ) : (
