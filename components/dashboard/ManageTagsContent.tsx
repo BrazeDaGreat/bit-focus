@@ -1,17 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-/**
- * Manage Tags Content
- *
- * The form and saved-tag list behind the dashboard's "Manage tags" button.
- * Kept in its own module so react-hook-form and the colour picker are only
- * downloaded when someone actually opens the popover.
- */
-
 import { type JSX, useState } from "react";
-import { useForm } from "react-hook-form";
-import { FaPlus, FaTrash } from "react-icons/fa6";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -19,102 +9,90 @@ import ColorPicker from "@/components/ui/color-picker";
 import { useTag } from "@/hooks/useTag";
 import { formatGoalMinutes, parseGoalDuration, useTagGoals } from "@/hooks/useTagGoals";
 
-export const DEFAULT_TAG_COLOR = "#3b82f6";
+const DEFAULT_TAG_COLOR = "#3b82f6";
 
-export default function ManageTagsContent({
-  color,
-  onColorChange,
-}: {
-  color: string;
-  onColorChange: (color: string) => void;
-}): JSX.Element {
+export default function ManageTagsContent(): JSX.Element {
   const { savedTags, addSavedTag, removeSavedTag } = useTag();
   const goals = useTagGoals((s) => s.goals);
   const removeGoal = useTagGoals((s) => s.removeGoal);
-
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-    reset,
-  } = useForm();
-
-  const create = (data: any) => {
-    addSavedTag(data.tagname, color);
-    reset();
-    onColorChange(DEFAULT_TAG_COLOR);
-  };
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [color, setColor] = useState(DEFAULT_TAG_COLOR);
+  const trimmed = name.trim();
+  const duplicate = savedTags.some(({ t }) => t.toLowerCase() === trimmed.toLowerCase());
 
   return (
-    <>
-      <form className="flex flex-col gap-3" onSubmit={handleSubmit(create)}>
-        <Label htmlFor="tag-name" className="text-sm md:text-xs">
-          Tag name
-        </Label>
-        <Input
-          id="tag-name"
-          className="h-12 rounded-xl text-base md:h-8 md:rounded-md md:text-sm"
-          {...register("tagname", { required: true })}
-        />
-        {errors.tagname && (
-          <span className="text-xs text-red-500">Enter a tag name</span>
-        )}
-        <Label htmlFor="tag-color" className="text-sm md:text-xs">
-          Color
-        </Label>
-        <ColorPicker id="tag-color" value={color} onChange={onColorChange} />
-        <Button
-          type="submit"
-          size="sm"
-          className="h-12 touch-manipulation gap-2 rounded-full md:h-8 md:gap-1.5 md:rounded-md"
-        >
-          <FaPlus className="size-3 md:size-2.5" />
-          Add tag
-        </Button>
-      </form>
-
-      {savedTags.length > 0 && (
-        <div className="mt-5 border-t pt-4 md:mt-3 md:pt-3">
-          <p className="mb-2 flex items-baseline justify-between gap-2 text-sm text-muted-foreground md:text-xs">
-            <span>Saved tags</span>
-            <span className="pr-12 md:pr-5">Weekly goal</span>
-          </p>
-          <div className="flex max-h-56 flex-col gap-1 overflow-y-auto overscroll-contain md:max-h-40 md:gap-0.5">
-            {savedTags.map((savedTag) => (
-              <div
-                key={savedTag.t}
-                className="group flex min-h-12 shrink-0 items-center gap-3 rounded-xl px-3 hover:bg-muted/60 md:min-h-0 md:gap-2 md:rounded-lg md:px-1.5 md:py-1"
-              >
-                <span
-                  className="size-3 shrink-0 rounded-full md:size-2.5"
-                  style={{ backgroundColor: savedTag.c }}
-                />
-                <span className="min-w-0 flex-1 truncate text-sm md:text-xs">
-                  {savedTag.t}
-                </span>
-                <GoalField
-                  key={`${savedTag.t}:${goals[savedTag.t] ?? ""}`}
-                  tag={savedTag.t}
-                  minutes={goals[savedTag.t]}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    removeSavedTag(savedTag.t);
-                    removeGoal(savedTag.t);
-                  }}
-                  className="grid size-10 shrink-0 touch-manipulation place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:size-auto md:opacity-0 md:transition-opacity md:hover:bg-transparent md:group-hover:opacity-100"
-                  title={`Remove ${savedTag.t}`}
-                  aria-label={`Remove ${savedTag.t}`}
-                >
-                  <FaTrash className="size-3.5 md:size-2.5" />
-                </button>
-              </div>
-            ))}
+    <div className="space-y-4 pb-1">
+      {savedTags.length ? (
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2 px-2 text-xs font-medium text-muted-foreground">
+            <span>Saved tags <span className="font-mono tabular-nums">({savedTags.length})</span></span>
+            <span className="mr-12">Weekly goal</span>
           </div>
+          <ul className="max-h-[36dvh] overflow-y-auto overscroll-contain rounded-xl bg-muted/40 p-1">
+            {savedTags.map(({ t, c }) => (
+              <li key={t} className="rounded-lg p-1 hover:bg-muted/60">
+                <div className="flex items-center gap-2">
+                  <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: c }} />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium" title={t}>{t}</span>
+                  <GoalField key={`${t}:${goals[t] ?? ""}`} tag={t} minutes={goals[t]} />
+                  <Button
+                    type="button" variant="ghost" size="icon"
+                    className="size-10 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    title={`Remove ${t}`} aria-label={`Remove ${t}`} aria-expanded={removing === t}
+                    onClick={() => setRemoving(removing === t ? null : t)}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+                {removing === t && (
+                  <div className="mt-1 space-y-2 rounded-lg bg-background p-3">
+                    <p className="text-sm break-words">Remove <strong>{t}</strong>{goals[t] ? " and its weekly goal" : ""}? Past sessions keep their tag.</p>
+                    <div className="flex justify-end gap-2">
+                      <Button type="button" variant="ghost" className="h-10 rounded-lg" onClick={() => setRemoving(null)}>Cancel</Button>
+                      <Button type="button" variant="destructive" className="h-10 rounded-lg" onClick={() => {
+                        removeSavedTag(t);
+                        removeGoal(t);
+                        setRemoving(null);
+                      }}>Remove tag</Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted-foreground">Enter a goal like 5h or 90m. Press Enter or leave the field to save. Clear it to remove the goal.</p>
         </div>
+      ) : (
+        <p className="rounded-xl bg-muted/40 p-4 text-sm">Add your first tag to set a weekly focus goal.</p>
       )}
-    </>
+
+      <form
+        className="grid grid-cols-[1fr_auto] items-end gap-2 sm:grid-cols-[1fr_auto_auto]"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!trimmed || duplicate) return;
+          addSavedTag(trimmed, color);
+          setName("");
+          setColor(DEFAULT_TAG_COLOR);
+        }}
+      >
+        <div className="min-w-0 space-y-2">
+          <Label htmlFor="tag-name">Tag name</Label>
+          <Input id="tag-name" className="h-10 rounded-lg" placeholder="e.g. Study"
+            value={name} onChange={(event) => setName(event.target.value)}
+            aria-invalid={duplicate} aria-describedby={duplicate ? "tag-error" : undefined} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="tag-color">Color</Label>
+          <ColorPicker id="tag-color" value={color} onChange={setColor} className="h-10 rounded-lg" />
+        </div>
+        <Button type="submit" className="col-span-2 h-10 rounded-lg sm:col-span-1" disabled={!trimmed || duplicate}>
+          <Plus className="size-4" /> Add tag
+        </Button>
+        {duplicate && <p id="tag-error" role="alert" className="col-span-full text-xs text-destructive">That tag is already saved.</p>}
+      </form>
+    </div>
   );
 }
 
@@ -140,34 +118,37 @@ function GoalField({ tag, minutes }: { tag: string; minutes: number | undefined 
       setInvalid(true);
       return;
     }
-    setGoal(tag, parsed);
+    if (parsed !== minutes) setGoal(tag, parsed);
     setText(formatGoalMinutes(parsed));
     setInvalid(false);
   };
 
   return (
-    <Input
-      value={text}
-      onChange={(event) => {
-        setText(event.target.value);
-        setInvalid(false);
-      }}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        } else if (event.key === "Escape" && text !== initial) {
-          event.stopPropagation();
-          setText(initial);
+    <div className="w-24 shrink-0">
+      <Input
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
           setInvalid(false);
-        }
-      }}
-      placeholder="Goal"
-      aria-label={`Weekly goal for ${tag}`}
-      aria-invalid={invalid}
-      title={invalid ? "Enter a duration like 10h, 90m or 1h30" : "Weekly goal, e.g. 10h or 1h30"}
-      className="h-10 w-20 shrink-0 rounded-lg px-2 text-right font-mono text-sm md:h-6 md:w-16 md:rounded-md md:text-xs"
-    />
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          } else if (event.key === "Escape" && text !== initial) {
+            event.stopPropagation();
+            setText(initial);
+            setInvalid(false);
+          }
+        }}
+        placeholder="No goal"
+        aria-label={`Weekly goal for ${tag}`}
+        aria-invalid={invalid}
+        title={invalid ? "Enter a duration like 10h, 90m or 1h30" : "Weekly goal, e.g. 10h or 1h30"}
+        className="h-10 rounded-lg bg-background px-2 text-right font-mono tabular-nums"
+      />
+      {invalid && <p role="alert" className="mt-1 text-xs text-destructive">Use 1m to 168h</p>}
+    </div>
   );
 }

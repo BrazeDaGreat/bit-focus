@@ -6,7 +6,7 @@ Your local-first workspace for focused work, planning, and personal productivity
 
 BIT Focus combines a focus timer, time tracking, project planning, calendar timeblocking, rich text notes, gem rewards, ambient sound, and optional AI in one day-to-day workspace. Core features work without an account, and app data stays in your browser unless you explicitly connect an account or use an integration.
 
-> **Current version: `v0.25.3-beta` (latest LTS: `v0.25.2`).** Recent updates revamp Settings and calendar preference persistence (`v0.25.3-beta`), graduate source-aware AI Chat, read-only Note sharing, page history, and full-content search (`v0.25.2`), and introduce the customizable gem rewards ledger (`v0.25.0-beta`). Export a `.bitf.json` backup regularly, especially before upgrading a self-hosted instance.
+> **Current version `v0.26.0-beta` · Latest LTS `v0.25.4`.** Calendar supports untagged blocks and manual focus entries from a plan. Home has independent ranges for daily focus and tag breakdowns, with weekly goals in Manage tags. Export a `.bitf.json` backup regularly, especially before upgrading a self-hosted instance.
 
 ## Use BIT Focus
 

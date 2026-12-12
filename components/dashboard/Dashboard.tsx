@@ -8,7 +8,7 @@
  *
  * 1. **Now** — what to do in the next minute. Today's focus total, the start
  *    control, starred tasks, and the issues due soonest.
- * 2. **Review** — what already happened. A 30-day trend, where the time went
+ * 2. **Review** — what already happened. A daily trend, where the time went
  *    by tag, and the year heatmap.
  *
  * The split exists because the two halves answer different questions and were
@@ -22,6 +22,7 @@ import {
   durationFromSeconds,
   formatTimeNew,
   getTagColor,
+  humanDuration,
   reduceSessions,
 } from "@/lib/utils";
 import { toast } from "sonner";
@@ -39,11 +40,7 @@ import {
 } from "react-icons/fa6";
 import { Button } from "@/components/ui/button";
 import { useTag } from "@/hooks/useTag";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { ChevronLeft, ChevronRight, Tags } from "lucide-react";
 import { type JSX, type ReactNode, useState, useEffect, useMemo } from "react";
 import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
@@ -54,7 +51,7 @@ import { useRouter } from "next/navigation";
 import { useConfig } from "@/hooks/useConfig";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import { usePomodoroLog } from "@/hooks/usePomodoroLog";
-import { MobileDrawer } from "@/components/ui/mobile-drawer";
+import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import {
   Select,
   SelectContent,
@@ -62,8 +59,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useIsMobile } from "@/hooks/useIsMobile";
-import { DEFAULT_TAG_COLOR } from "./ManageTagsContent";
 import type { TrendDatum } from "./TrendChart";
 import NowCard from "./NowCard";
 import StarredTasks from "./StarredTasks";
@@ -77,24 +72,16 @@ dayjs.extend(isSameOrAfter);
 /** Recharts is the heaviest dependency on this page; it loads behind a same-size placeholder. */
 const TrendChart = dynamic(() => import("./TrendChart"), {
   ssr: false,
-  loading: () => <Skeleton className="h-[160px] w-full rounded-xl" />,
+  loading: () => <Skeleton className="h-full w-full rounded-xl" />,
 });
 
 /** The year heatmap sits at the very bottom of the page. */
 const FocusHeatmap = dynamic(() => import("@/components/FocusHeatmap"), {
   ssr: false,
-  loading: () => (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-7 w-56 rounded-full" />
-        <Skeleton className="h-9 w-32 rounded-xl" />
-      </div>
-      <Skeleton className="h-32 w-full rounded-xl" />
-    </div>
-  ),
+  loading: () => <Skeleton className="h-64 w-full rounded-xl" />,
 });
 
-/** Form behind "Manage tags": only needed once the popover is opened. */
+/** Form behind "Manage tags": only needed when the dialog opens. */
 const loadManageTagsContent = () => import("./ManageTagsContent");
 const ManageTagsContent = dynamic(loadManageTagsContent, { ssr: false });
 
@@ -114,15 +101,6 @@ function focusBetween(
       return t >= from && t < to;
     })
   );
-}
-
-/** Human duration, e.g. "1h 12m". Seconds are dropped above the minute mark. */
-function humanDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.round((seconds % 3600) / 60);
-  if (hours === 0) return `${minutes}m`;
-  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
 /** Percentage change against a baseline, or null when there is nothing to compare. */
@@ -177,11 +155,41 @@ export default function Dashboard(): JSX.Element {
       </div>
 
       <div className="mt-4">
-        <Panel title="Consistency" subtitle="One square per day">
-          <FocusHeatmap />
-        </Panel>
+        <ConsistencyPanel />
       </div>
     </>
+  );
+}
+
+function ConsistencyPanel(): JSX.Element {
+  const sessions = useFocus((s) => s.focusSessions);
+  const currentYear = dayjs().year();
+  const [year, setYear] = useState(currentYear);
+  const firstYear = useMemo(() => sessions.reduce((first, session) => {
+    const startYear = new Date(session.startTime).getFullYear();
+    return startYear < first ? startYear : first;
+  }, currentYear - 5), [sessions, currentYear]);
+
+  return (
+    <Panel
+      title="Consistency"
+      className="min-w-0"
+      action={
+        <div className="flex items-center rounded-xl bg-muted/60 p-1">
+          <Button variant="ghost" size="icon" className="size-8 rounded-lg hover:bg-background"
+            onClick={() => setYear(year - 1)} disabled={year <= firstYear} aria-label="Previous year">
+            <ChevronLeft />
+          </Button>
+          <span className="w-14 text-center font-mono text-sm font-medium tabular-nums" aria-live="polite">{year}</span>
+          <Button variant="ghost" size="icon" className="size-8 rounded-lg hover:bg-background"
+            onClick={() => setYear(year + 1)} disabled={year >= currentYear} aria-label="Next year">
+            <ChevronRight />
+          </Button>
+        </div>
+      }
+    >
+      <FocusHeatmap key={year} year={year} />
+    </Panel>
   );
 }
 
@@ -195,7 +203,7 @@ function Panel({
   children,
 }: {
   title: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   action?: ReactNode;
   className?: string;
   children: ReactNode;
@@ -211,7 +219,7 @@ function Panel({
         <div className="min-w-0">
           <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
           {subtitle && (
-            <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+            <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>
           )}
         </div>
         {action}
@@ -227,10 +235,10 @@ function Delta({
   label,
 }: {
   change: number | null;
-  label: string;
-}): JSX.Element {
+  label?: string;
+}): JSX.Element | null {
   if (change === null) {
-    return <span className="text-xs text-muted-foreground">{label}</span>;
+    return label ? <span className="text-xs text-muted-foreground">{label}</span> : null;
   }
   const up = change >= 0;
   return (
@@ -465,13 +473,14 @@ function WeekReviewPanel(): JSX.Element {
   const [hoursTag, setHoursTag] = useState("all");
 
   const hours = useMemo(() => {
-    const hoursStart = dayjs().startOf("day").subtract(HOURS_WINDOW_DAYS - 1, "day");
+    const now = dayjs();
+    const hoursStart = now.startOf("day").subtract(HOURS_WINDOW_DAYS - 1, "day");
     const hourGrid = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
     const tags = new Set(savedTags.map((tag) => tag.t.trim()).filter(Boolean));
     let hasUntagged = false;
 
     for (const session of focusSessions) {
-      if (dayjs(session.startTime).isBefore(hoursStart)) continue;
+      if (dayjs(session.startTime).isBefore(hoursStart) || dayjs(session.startTime).isAfter(now)) continue;
       const tag = session.tag?.trim();
       if (tag) tags.add(tag);
       else hasUntagged = true;
@@ -503,7 +512,8 @@ function WeekReviewPanel(): JSX.Element {
   }, [focusSessions, hoursTag, savedTags]);
 
   const review = useMemo(() => {
-    const today = dayjs().startOf("day");
+    const now = dayjs();
+    const today = now.startOf("day");
     const weekStart = today.subtract(6, "day");
     const prevStart = weekStart.subtract(7, "day");
 
@@ -519,8 +529,9 @@ function WeekReviewPanel(): JSX.Element {
     let prevSeconds = 0;
 
     for (const session of focusSessions) {
-      if (new Date(session.startTime).getTime() < prevStart.valueOf()) continue;
-      const at = dayjs(session.startTime);
+      const time = +new Date(session.startTime);
+      if (time < prevStart.valueOf() || time > now.valueOf()) continue;
+      const at = dayjs(time);
       const seconds = reduceSessions([session]);
 
       if (!at.isBefore(weekStart)) {
@@ -545,7 +556,7 @@ function WeekReviewPanel(): JSX.Element {
       .slice(0, 5)
       .map(([tag]) => tag);
     const colorFor = (tag: string) =>
-      topTags.includes(tag) ? getTagColor(savedTags, tag)[0] : "var(--muted-foreground)";
+      tag !== "Untagged" && topTags.includes(tag) ? getTagColor(savedTags, tag)[0] : "var(--muted-foreground)";
 
     const maxDay = Math.max(...days.map((d) => d.total), 1);
 
@@ -577,32 +588,29 @@ function WeekReviewPanel(): JSX.Element {
   const rate = pomodoros.total > 0 ? Math.round((pomodoros.finished / pomodoros.total) * 100) : null;
 
   return (
-    <Panel title="Week in review" subtitle="Last 7 days, compared with the 7 before" action={<WeeklyDigestButton />}>
+    <Panel title="Week in review" subtitle="Last 7 days vs. prior 7" action={<WeeklyDigestButton />}>
       {loadingFocusSessions ? (
         <Skeleton className="h-[260px] w-full rounded-xl" />
       ) : (
-        <div className="flex flex-col gap-6">
-          <TaskWeeklyReview />
-          {/* Numbers */}
-          <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl bg-border sm:grid-cols-3">
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted/40 p-3 sm:gap-4 sm:px-4">
             <ReviewStat
-              label="Average session"
+              label="Avg. session"
               value={review.avg > 0 ? humanDuration(review.avg) : "—"}
-              footer={<Delta change={review.avgChange} label="vs previous" />}
+              detail={<Delta change={review.avgChange} />}
             />
             <ReviewStat
               label="Sessions"
               value={String(review.weekCount)}
-              footer={<Delta change={review.countChange} label="vs previous" />}
+              detail={<Delta change={review.countChange} />}
             />
             <ReviewStat
-              label="Pomodoros finished"
-              value={rate === null ? "—" : `${rate}%`}
-              footer={
-                <span className="text-xs text-muted-foreground">
-                  {pomodoros.total === 0
-                    ? "None started this week"
-                    : `${pomodoros.finished} of ${pomodoros.total} ran to the end`}
+              label="Pomodoros"
+              value={rate === null ? "0" : `${rate}%`}
+              detail={
+                <span className="font-mono text-xs tabular-nums text-muted-foreground"
+                  aria-label={`${pomodoros.finished} of ${pomodoros.total} Pomodoros finished`}>
+                  {pomodoros.total ? `${pomodoros.finished}/${pomodoros.total}` : "started"}
                 </span>
               }
             />
@@ -610,24 +618,25 @@ function WeekReviewPanel(): JSX.Element {
 
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Focus by day, stacked by tag */}
-            <div>
-              <p className="mb-3 text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
-                By day and tag
+            <div className="flex min-w-0 flex-col">
+              <p className="mb-2 flex h-8 items-center text-xs font-medium">
+                Focus by tag
               </p>
-              <div className="flex h-36 items-end gap-2">
+              <div className="flex min-h-32 flex-1 items-end gap-2">
                 {review.days.map((day) => (
-                  <div key={day.label} className="flex h-full flex-1 flex-col items-center gap-1.5">
+                  <div key={day.label} className="flex min-w-0 flex-1 flex-col items-center gap-1.5 self-stretch">
                     <div
                       className="flex w-full max-w-9 flex-1 flex-col justify-end"
                       title={`${day.label}: ${day.total > 0 ? humanDuration(day.total) : "no focus"}`}
                     >
                       <div
-                        className="flex w-full flex-col-reverse overflow-hidden rounded-md bg-muted transition-[height] duration-500"
+                        className="flex w-full flex-col-reverse overflow-hidden rounded-md bg-muted motion-safe:transition-[height] motion-safe:duration-500"
                         style={{ height: `${Math.max(day.height, day.total > 0 ? 4 : 2)}%` }}
                       >
                         {day.segments.map((seg) => (
                           <div
                             key={seg.tag}
+                            title={`${day.label} · ${seg.tag} · ${humanDuration(seg.seconds)}`}
                             style={{
                               height: `${(seg.seconds / day.total) * 100}%`,
                               backgroundColor: seg.color,
@@ -650,9 +659,9 @@ function WeekReviewPanel(): JSX.Element {
               {review.legend.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
                   {review.legend.map((item) => (
-                    <span key={item.tag} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span key={item.tag} className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
                       <span className="size-2 rounded-full" style={{ backgroundColor: item.color }} />
-                      {item.tag}
+                      <span className="truncate" title={item.tag}>{item.tag}</span>
                     </span>
                   ))}
                 </div>
@@ -660,10 +669,14 @@ function WeekReviewPanel(): JSX.Element {
             </div>
 
             {/* Best focus hours */}
-            <div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+            <div className="min-w-0">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="flex flex-wrap items-baseline gap-x-2 text-xs font-medium">
                   Best hours
+                  <span className="font-mono tabular-nums">
+                    {hours.bestHour >= 0 ? `${hourLabel(hours.bestHour)}–${hourLabel(hours.bestHour + 2)}` : "—"}
+                  </span>
+                  <span className="text-[11px] font-normal text-muted-foreground">Last {HOURS_WINDOW_DAYS} days</span>
                 </p>
                 <Select value={hoursTag} onValueChange={setHoursTag}>
                   <SelectTrigger size="sm" aria-label="Filter best hours by tag" className="max-w-44 text-xs">
@@ -678,11 +691,6 @@ function WeekReviewPanel(): JSX.Element {
                   </SelectContent>
                 </Select>
               </div>
-              <p className="mb-2 text-[11px] text-muted-foreground">
-                {hours.bestHour >= 0
-                  ? `Most focus ${hourLabel(hours.bestHour)}–${hourLabel(hours.bestHour + 2)} · Last ${HOURS_WINDOW_DAYS} days`
-                  : `No focus in the last ${HOURS_WINDOW_DAYS} days`}
-              </p>
               <div className="flex flex-col gap-[3px]">
                 {/* Monday first */}
                 {[1, 2, 3, 4, 5, 6, 0].map((weekday) => (
@@ -719,6 +727,7 @@ function WeekReviewPanel(): JSX.Element {
               </div>
             </div>
           </div>
+          <TaskWeeklyReview />
         </div>
       )}
     </Panel>
@@ -728,17 +737,19 @@ function WeekReviewPanel(): JSX.Element {
 function ReviewStat({
   label,
   value,
-  footer,
+  detail,
 }: {
   label: string;
   value: string;
-  footer: ReactNode;
+  detail: ReactNode;
 }): JSX.Element {
   return (
-    <div className="bg-muted/40 px-4 py-3">
+    <div className="min-w-0">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-xl font-semibold tracking-tight">{value}</p>
-      <div className="mt-1">{footer}</div>
+      <div className="mt-1 flex flex-col items-start gap-x-2 gap-y-1 sm:flex-row sm:flex-wrap sm:items-center">
+        <span className="font-mono text-base font-semibold tracking-tight tabular-nums sm:text-xl">{value}</span>
+        {detail}
+      </div>
     </div>
   );
 }
@@ -788,48 +799,114 @@ function DuePanel(): JSX.Element {
 
 // ── Trend panel ───────────────────────────────────────────────────────────────
 
+const REVIEW_DAYS = [7, 14, 21, 28, 56];
+
+function rangeLabel(days: number) {
+  return days === 7 || days === 30 ? `Last ${days} days` : `Last ${days / 7} weeks`;
+}
+
+function ReviewRange({ label, days, onChange, options = REVIEW_DAYS }: {
+  label: string;
+  days: number;
+  onChange: (days: number) => void;
+  options?: number[];
+}) {
+  return (
+    <Select value={String(days)} onValueChange={(value) => onChange(Number(value))}>
+      <SelectTrigger size="sm" aria-label={`${label} range, ${rangeLabel(days)}`}
+        className="-ml-2 gap-1 rounded-lg border-0 px-2 text-xs shadow-none hover:bg-muted/60 hover:text-foreground">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start" className="rounded-xl shadow-xs">
+        {options.map((count) => (
+          <SelectItem key={count} value={String(count)} className="min-h-9 rounded-lg">
+            {rangeLabel(count)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function TrendPanel(): JSX.Element {
   const { focusSessions, loadingFocusSessions } = useFocus();
-
-  const data = useMemo<TrendDatum[]>(() => {
-    // Bucket sessions by day once, instead of re-scanning every session for
-    // each of the 30 days.
-    const byDay = new Map<string, FocusSession[]>();
-    const oldest = dayjs().subtract(29, "day").startOf("day").valueOf();
+  const [days, setDays] = useState(30);
+  const { data, average, best, active } = useMemo(() => {
+    const now = dayjs();
+    const start = now.subtract(days - 1, "day").startOf("day");
+    const totals = new Map<string, number>();
     for (const session of focusSessions) {
-      if (new Date(session.startTime).getTime() < oldest) continue;
-      const key = dayjs(session.startTime).format("YYYY-MM-DD");
-      const bucket = byDay.get(key);
-      if (bucket) bucket.push(session);
-      else byDay.set(key, [session]);
+      const time = +new Date(session.startTime);
+      if (time < start.valueOf() || time > now.valueOf()) continue;
+      const key = dayjs(time).format("YYYY-MM-DD");
+      const seconds = reduceSessions([session]);
+      if (seconds > 0) totals.set(key, (totals.get(key) ?? 0) + seconds);
     }
-
-    return Array.from({ length: 30 }, (_, i) => {
-      const d = dayjs().subtract(29 - i, "day");
-      const sessions = byDay.get(d.format("YYYY-MM-DD")) ?? [];
+    const data = Array.from({ length: days }, (_, index): TrendDatum => {
+      const day = start.add(index, "day");
+      const seconds = totals.get(day.format("YYYY-MM-DD")) ?? 0;
       return {
-        date: d.format("M/D"),
-        hours: parseFloat((reduceSessions(sessions) / 3600).toFixed(2)),
+        date: day.format("MMM D"),
+        tick: day.format(days === 7 ? "ddd" : "M/D"),
+        seconds,
+        duration: humanDuration(seconds),
       };
     });
-  }, [focusSessions]);
-
-  const best = useMemo(
-    () => data.reduce((max, d) => Math.max(max, d.hours), 0),
-    [data]
-  );
+    const total = data.reduce((sum, day) => sum + day.seconds, 0);
+    const best = data.reduce((peak, day) => day.seconds >= peak.seconds ? day : peak);
+    return { data, average: total / days, best, active: totals.size };
+  }, [focusSessions, days]);
 
   return (
     <Panel
       title="Daily focus"
-      subtitle={best > 0 ? `Best day: ${best}h` : "Last 30 days"}
+      action={<ReviewRange label="Daily focus" days={days} onChange={setDays} options={[7, 14, 21, 28, 30, 56]} />}
+      className="min-w-0"
     >
       {loadingFocusSessions ? (
-        <Skeleton className="h-[160px] w-full rounded-xl" />
+        <Skeleton className="min-h-56 flex-1 rounded-xl" />
       ) : (
-        <div className="h-[160px]">
-          <TrendChart data={data} />
-        </div>
+        <>
+          <dl className="mb-4 grid grid-cols-[1fr_1.25fr_1fr] gap-2 text-xs text-muted-foreground">
+            <div>
+              <dt className="flex items-center gap-1.5">
+                Daily average
+                <span aria-hidden className="hidden w-5 border-t border-dashed border-current sm:block" />
+              </dt>
+              <dd className="mt-1 font-mono text-base font-semibold tracking-tight text-foreground tabular-nums sm:text-xl">
+                {humanDuration(average)}
+              </dd>
+            </div>
+            <div>
+              <dt>Best day</dt>
+              <dd className="mt-1 flex flex-wrap items-baseline gap-x-1.5 font-mono tabular-nums">
+                <span className="text-base font-semibold tracking-tight text-foreground sm:text-xl">
+                  {active ? best.duration : "—"}
+                </span>
+                {active > 0 && <span>{best.date}</span>}
+              </dd>
+            </div>
+            <div>
+              <dt>Days focused</dt>
+              <dd className="mt-1 font-mono tabular-nums">
+                <span className="text-base font-semibold tracking-tight text-foreground sm:text-xl">{active}</span>
+                <span> / {days}</span>
+              </dd>
+            </div>
+          </dl>
+          {active ? (
+            <div className="relative min-h-40 flex-1">
+              <div className="absolute inset-0">
+                <TrendChart data={data} average={average} bestDate={best.date} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-h-40 flex-1 flex-col justify-center rounded-xl bg-muted/40 p-4">
+              <p className="text-sm font-medium">No focus in the {rangeLabel(days).toLowerCase()}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Log a session or choose a longer range.</p>
+            </div>
+          )}
+        </>
       )}
     </Panel>
   );
@@ -842,85 +919,120 @@ function TagBreakdownPanel(): JSX.Element {
   const { savedTags } = useTag();
   const goalMenu = useTagGoalMenu();
 
-  const rows = useMemo(() => {
-    const start = dayjs().subtract(7, "day").valueOf();
+  const [days, setDays] = useState(7);
+  const [expanded, setExpanded] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+
+  const { total, rows } = useMemo(() => {
+    const now = dayjs();
+    const start = now.subtract(days - 1, "day").startOf("day").valueOf();
     const totals = new Map<string, number>();
-
+    let total = 0;
     for (const session of focusSessions) {
-      if (new Date(session.startTime).getTime() < start) continue;
+      const time = +new Date(session.startTime);
+      if (time < start || time > now.valueOf()) continue;
       const seconds = reduceSessions([session]);
-      const key = session.tag?.trim() || "Untagged";
-      totals.set(key, (totals.get(key) ?? 0) + seconds);
+      if (!(seconds > 0)) continue;
+      const tag = session.tag?.trim() || "";
+      totals.set(tag, (totals.get(tag) ?? 0) + seconds);
+      total += seconds;
     }
 
-    const sorted = [...totals.entries()].sort((a, b) => b[1] - a[1]);
-    const top = sorted.slice(0, 6);
-    const rest = sorted.slice(6);
-    if (rest.length > 0) {
-      top.push([
-        `${rest.length} more`,
-        rest.reduce((sum, [, seconds]) => sum + seconds, 0),
-      ]);
-    }
-
-    const max = top[0]?.[1] ?? 0;
-    return top.map(([tag, seconds], i) => ({
-      tag,
-      // Only a real tag can carry a weekly goal; not "Untagged" or "N more".
-      goalTag: i < 6 && tag !== "Untagged" ? tag : null,
-      seconds,
-      share: max > 0 ? (seconds / max) * 100 : 0,
-      color: getTagColor(savedTags, tag)[0],
-    }));
-  }, [focusSessions, savedTags]);
+    const rows = [...totals]
+      .sort((a, b) => b[1] - a[1])
+      .map(([tag, seconds]) => {
+        const percent = (seconds / total) * 100;
+        return {
+          tag,
+          label: tag || "Untagged",
+          duration: humanDuration(seconds),
+          seconds,
+          share: percent < 1 ? "<1%" : `${Math.round(percent)}%`,
+          color: tag ? getTagColor(savedTags, tag)[0] : "var(--muted-foreground)",
+        };
+      });
+    return { total, rows };
+  }, [focusSessions, savedTags, days]);
 
   return (
     <Panel
       title="Where the time went"
-      subtitle="Last 7 days"
+      subtitle={<ReviewRange label="Tag breakdown" days={days} onChange={(value) => {
+        setDays(value);
+        setExpanded(false);
+        setHighlight(null);
+      }} />}
       action={<ManageTagsButton />}
+      className="min-w-0"
     >
       {loadingFocusSessions ? (
         <div className="flex flex-col gap-3">
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="h-6 w-4/5" />
-          <Skeleton className="h-6 w-2/3" />
+          <Skeleton className="h-8 w-28" />
+          <Skeleton className="h-3 w-full rounded-full" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
         </div>
       ) : rows.length === 0 ? (
-        <div className="flex flex-1 flex-col items-start justify-center rounded-xl bg-muted/40 px-4 py-6">
-          <p className="text-sm font-medium">No sessions this week</p>
+        <div className="flex flex-1 flex-col justify-center rounded-xl bg-muted/40 px-4 py-6">
+          <p className="text-sm font-medium">No focus in the {rangeLabel(days).toLowerCase()}</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Start a session to see how your time splits by tag.
           </p>
         </div>
       ) : (
-        <div
-          className="flex flex-col gap-2.5"
-          onContextMenu={(event) => goalMenu.open(event, null)}
-        >
-          {rows.map((row) => (
-            <div
-              key={row.tag}
-              className="flex items-center gap-3"
-              onContextMenu={(event) => goalMenu.open(event, row.goalTag)}
-            >
-              <span className="w-24 shrink-0 truncate text-xs font-medium sm:w-28">
-                {row.tag}
-              </span>
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full transition-[width] duration-500"
-                  style={{
-                    width: `${Math.max(row.share, 2)}%`,
-                    backgroundColor: row.color,
-                  }}
-                />
-              </div>
-              <span className="w-14 shrink-0 text-right font-mono text-xs text-muted-foreground">
-                {humanDuration(row.seconds)}
-              </span>
-            </div>
-          ))}
+        <div onContextMenu={(event) => goalMenu.open(event, null)}>
+          <p className="flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
+              {humanDuration(total)}
+            </span>
+            <span className="text-xs text-muted-foreground">total focus</span>
+          </p>
+          <div aria-hidden="true" className="mt-2 mb-3 flex h-3 overflow-hidden rounded-full bg-muted">
+            {rows.map((row) => (
+              <span
+                key={row.tag}
+                title={`${row.label} · ${row.duration} · ${row.share}`}
+                className={cn("transition-opacity", highlight !== null && highlight !== row.tag && "opacity-30")}
+                style={{ flex: row.seconds, backgroundColor: row.color }}
+              />
+            ))}
+          </div>
+          <ul className="-mx-2 max-h-72 overflow-y-auto overscroll-contain">
+            {(expanded ? rows : rows.slice(0, 5)).map((row) => {
+              const content = (
+                <>
+                  <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: row.color }} />
+                  <span className="truncate text-left text-sm" title={row.label}>{row.label}</span>
+                  <span className="font-mono text-xs tabular-nums">{row.duration}</span>
+                  <span className="text-right font-mono text-xs tabular-nums text-muted-foreground">{row.share}</span>
+                </>
+              );
+              const rowClass = "grid w-full grid-cols-[auto_minmax(0,1fr)_auto_3rem] items-center gap-2 rounded-lg px-2 py-2";
+              return (
+                <li key={row.tag}
+                  onPointerEnter={() => setHighlight(row.tag)}
+                  onPointerLeave={() => setHighlight(null)}
+                  onContextMenu={(event) => goalMenu.open(event, row.tag || null)}
+                >
+                  {row.tag ? (
+                    <button type="button" aria-haspopup="menu" title="Weekly goal actions"
+                      className={cn(rowClass, "hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring")}
+                      onClick={(event) => goalMenu.open(event, row.tag)}
+                      onFocus={() => setHighlight(row.tag)}
+                      onBlur={() => setHighlight(null)}
+                    >{content}</button>
+                  ) : <div className={rowClass}>{content}</div>}
+                </li>
+              );
+            })}
+          </ul>
+          {rows.length > 5 && (
+            <Button type="button" variant="ghost" size="sm" aria-expanded={expanded}
+              className="mt-1 h-8 w-full rounded-lg text-xs text-muted-foreground"
+              onClick={() => setExpanded(!expanded)}>
+              {expanded ? "Show less" : `Show all ${rows.length} tags`}
+            </Button>
+          )}
         </div>
       )}
       {goalMenu.element}
@@ -928,47 +1040,28 @@ function TagBreakdownPanel(): JSX.Element {
   );
 }
 
-/** Tag creation and removal, kept here because tags are read here. */
 function ManageTagsButton(): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const [color, setColor] = useState(DEFAULT_TAG_COLOR);
-  const isMobile = useIsMobile();
-
-  const trigger = (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="h-7 rounded-lg px-2 text-xs"
-      // Start fetching the form as soon as intent is clear.
-      onPointerEnter={() => void loadManageTagsContent()}
-      onFocus={() => void loadManageTagsContent()}
-    >
-      Manage tags
-    </Button>
-  );
-
-  const content = <ManageTagsContent color={color} onColorChange={setColor} />;
-
-  if (isMobile) {
-    return (
-      <MobileDrawer
-        open={open}
-        onOpenChange={setOpen}
-        trigger={trigger}
-        title="Manage tags"
-        description="Create labels for focus sessions and remove ones you no longer use."
-      >
-        {content}
-      </MobileDrawer>
-    );
-  }
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="end" className="w-64 rounded-xl">
-        {content}
-      </PopoverContent>
-    </Popover>
+    <ResponsiveDialog
+      title="Manage tags"
+      description="Set weekly focus goals, add tags or remove saved tags."
+      dialogContentClassName="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)] rounded-2xl shadow-xs sm:max-w-xl"
+      dialogBodyClassName="min-w-0 overflow-y-auto overscroll-contain px-1"
+      bodyClassName="pt-2"
+      trigger={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-9 shrink-0 gap-1.5 rounded-lg bg-muted/60 px-2 text-xs"
+          onPointerEnter={() => void loadManageTagsContent()}
+          onFocus={() => void loadManageTagsContent()}
+        >
+          <Tags aria-hidden className="size-3.5" />
+          Manage tags
+        </Button>
+      }
+    >
+      <ManageTagsContent />
+    </ResponsiveDialog>
   );
 }

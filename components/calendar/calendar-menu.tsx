@@ -10,7 +10,7 @@ import { useProjects } from "@/hooks/useProjects";
 import type { FocusSession } from "@/hooks/useFocus";
 import type { TimeBlock, TimeblockTemplate } from "@/lib/db";
 import type { Task } from "@/lib/tasks";
-import { dayKey, expandTimeblocks, templateFromDay } from "@/lib/timeblocks";
+import { dayKey, expandTimeblocks, templateFromDay, type TimeblockOccurrence } from "@/lib/timeblocks";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { AnchoredPanel } from "./anchored-panel";
 import { editCalendarOccurrence } from "./occurrence-actions";
@@ -45,6 +45,7 @@ interface CalendarMenuProps {
   onNew: (at: Date, point: Point) => void;
   onEdit: (event: CalendarEvent, point: Point, rect?: AnchorRect) => void;
   onStart: (event: CalendarEvent) => void;
+  onManual: (occurrence: TimeblockOccurrence) => void;
   onSession: (session: FocusSession) => void;
   onTask: (uid: string) => void;
   onPlanTask: (task: Task, at: Date) => void;
@@ -179,7 +180,10 @@ export function CalendarMenu(props: CalendarMenuProps) {
             {target.kind === "block" && occurrence && <>
               <Item onSelect={() => props.onEdit(target.event, menu!.point, menu!.rect)}>Edit…</Item>
               {occurrence.start <= props.now && occurrence.end > props.now && <Item onSelect={() => props.onStart(target.event)}>Start block</Item>}
-              <Sub label="Tag" disabled={!props.savedTags.length}>{occurrence.recurring && <Menu.Label className="px-3 py-2 text-xs text-muted-foreground">Applies to all in series</Menu.Label>}{props.savedTags.map(({ tag, color }) => <Item key={tag} onSelect={() => updateBlock({ tag })}>
+              <Item onSelect={() => props.onManual(occurrence)}>Create manual focus session</Item>
+              <Sub label="Tag">{occurrence.recurring && <Menu.Label className="px-3 py-2 text-xs text-muted-foreground">Applies to all in series</Menu.Label>}
+                <Item onSelect={() => updateBlock({ tag: "" })}>No tag{!occurrence.block.tag && <Check className="ml-auto size-4" />}</Item>
+                {props.savedTags.map(({ tag, color }) => <Item key={tag} onSelect={() => updateBlock({ tag })}>
                 <Dot color={color} />{tag}{occurrence.block.tag === tag && <Check className="ml-auto size-4" />}</Item>)}</Sub>
               <Sub label="Timer">{occurrence.recurring && <Menu.Label className="px-3 py-2 text-xs text-muted-foreground">Applies to all in series</Menu.Label>}<RadioChoices
                 value={occurrence.block.timerMode || "keep"}
@@ -246,7 +250,7 @@ export function CalendarMenu(props: CalendarMenuProps) {
                   <Check className="size-4" />
                 </Menu.ItemIndicator>
               </span>
-              <Dot color={color} />{tag}</Menu.CheckboxItem>)}</Sub>
+              <Dot color={color} />{tag || "Untagged"}</Menu.CheckboxItem>)}</Sub>
           {props.view !== "month" && <Sub label="Zoom">
             <RadioChoices
               value={props.zoom}

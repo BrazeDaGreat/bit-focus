@@ -20,11 +20,14 @@ interface DatePickerProps {
   invalid?: boolean;
   describedBy?: string;
   className?: string;
+  monthYearDropdowns?: boolean;
 }
 
-export function DatePicker({ id, label, value, onChange, onClear, minimum, maximum, placeholder = "Choose date", invalid, describedBy, className }: DatePickerProps) {
+export function DatePicker({ id, label, value, onChange, onClear, minimum, maximum, placeholder = "Choose date", invalid, describedBy, className, monthYearDropdowns }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const selected = value ? new Date(`${value}T00:00:00`) : undefined;
+  const earliest = minimum ? new Date(`${minimum}T00:00:00`) : undefined;
+  const latest = maximum ? new Date(`${maximum}T00:00:00`) : undefined;
   const display = selected ? format(selected, "MMM d, yyyy") : placeholder;
 
   return (
@@ -39,11 +42,14 @@ export function DatePicker({ id, label, value, onChange, onClear, minimum, maxim
           <ChevronDown aria-hidden="true" className="ml-auto size-3.5 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto rounded-xl p-0">
-        <Calendar mode="single" required selected={selected} defaultMonth={selected ?? (minimum ? new Date(`${minimum}T00:00:00`) : undefined)}
+      <PopoverContent align="start" collisionPadding={10} className="max-h-[var(--radix-popover-content-available-height)] w-auto overflow-y-auto overscroll-contain rounded-xl p-0">
+        <Calendar mode="single" required selected={selected} defaultMonth={selected ?? (monthYearDropdowns ? latest : earliest)}
+          captionLayout={monthYearDropdowns ? "dropdown" : "label"}
+          startMonth={earliest}
+          endMonth={latest}
           disabled={[
-            ...(minimum ? [{ before: new Date(`${minimum}T00:00:00`) }] : []),
-            ...(maximum ? [{ after: new Date(`${maximum}T00:00:00`) }] : []),
+            ...(earliest ? [{ before: earliest }] : []),
+            ...(latest ? [{ after: latest }] : []),
           ]}
           autoFocus onSelect={(date) => {
             if (!date) return;
@@ -52,10 +58,26 @@ export function DatePicker({ id, label, value, onChange, onClear, minimum, maxim
           }} />
         {onClear && value && (
           <div className="border-t p-2">
-            <Button variant="ghost" className="w-full" onClick={() => { onClear(); setOpen(false); }}>Clear date</Button>
+            <Button type="button" variant="ghost" className="w-full" onClick={() => { onClear(); setOpen(false); }}>Clear date</Button>
           </div>
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function BirthDatePicker({ id, value, onChange, className }: Pick<DatePickerProps, "id" | "value" | "onChange" | "className">) {
+  return (
+    <DatePicker
+      id={id}
+      label="Date of birth"
+      value={value}
+      onChange={onChange}
+      onClear={() => onChange("")}
+      minimum="1900-01-01"
+      maximum={format(new Date(), "yyyy-MM-dd")}
+      monthYearDropdowns
+      className={className}
+    />
   );
 }

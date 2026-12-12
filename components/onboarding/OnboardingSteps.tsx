@@ -17,6 +17,7 @@ import { useSync } from "@/hooks/useSync";
 import ProviderButtons from "@/components/auth/ProviderButtons";
 import AccountAvatar from "@/components/auth/AccountAvatar";
 import { Button } from "@/components/ui/button";
+import { BirthDatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -334,27 +335,17 @@ export function ThemeStep(): JSX.Element {
 export function IdentityStep({
   name,
   setName,
-  day,
-  setDay,
-  month,
-  setMonth,
-  year,
-  setYear,
+  dob,
+  setDob,
   currency,
   setCurrency,
-  dobInvalid,
 }: {
   name: string;
   setName: (v: string) => void;
-  day: string;
-  setDay: (v: string) => void;
-  month: string;
-  setMonth: (v: string) => void;
-  year: string;
-  setYear: (v: string) => void;
+  dob: string;
+  setDob: (v: string) => void;
   currency: string;
   setCurrency: (v: string) => void;
-  dobInvalid: boolean;
 }): JSX.Element {
   return (
     <div className="flex flex-col gap-6">
@@ -388,35 +379,8 @@ export function IdentityStep({
       </div>
 
       <div className="flex flex-col gap-2">
-        <FieldLabel>Date of birth — optional</FieldLabel>
-        <div className="flex gap-2">
-          <Input
-            type="number"
-            inputMode="numeric"
-            placeholder="DD"
-            value={day}
-            onChange={(e) => setDay(e.target.value)}
-          />
-          <Input
-            type="number"
-            inputMode="numeric"
-            placeholder="MM"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-          <Input
-            type="number"
-            inputMode="numeric"
-            placeholder="YYYY"
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-          />
-        </div>
-        {dobInvalid && (
-          <span className="text-destructive text-xs">
-            That date doesn&apos;t look right. Leave it blank to skip.
-          </span>
-        )}
+        <FieldLabel htmlFor="ob-dob">Date of birth — optional</FieldLabel>
+        <BirthDatePicker id="ob-dob" value={dob} onChange={setDob} />
       </div>
 
       <div className="flex flex-col gap-2">

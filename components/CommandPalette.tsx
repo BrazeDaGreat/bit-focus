@@ -126,7 +126,7 @@ export default function CommandPalette(): JSX.Element {
     planning.current = true;
     try {
       const project = projects.find((p) => p.id === current.projectId);
-      await addTimeblock(current.tags[0] || tag || "Focus", times.start, times.end, current.title, {
+      await addTimeblock(current.tags[0] || tag || "", times.start, times.end, current.title, {
         projectUid: project?.uid,
       });
       toast(`Block planned for ${format(times.start, "EEE, MMM d")} ${current.tokens.find((token) => token.kind === "block")!.label}`);

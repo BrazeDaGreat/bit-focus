@@ -295,7 +295,7 @@ export function PlanRail({
         {review.tags.map(({ tag, minutes, color }) => (
           <div key={tag} className="space-y-1.5">
             <div className="flex justify-between gap-2 text-xs">
-              <span className="truncate">{tag}</span>
+              <span className="truncate">{tag || "Untagged"}</span>
               <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
                 {durationLabel(minutes)}
               </span>
