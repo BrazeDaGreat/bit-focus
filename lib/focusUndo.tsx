@@ -12,7 +12,7 @@
 
 import { toast } from "sonner";
 import { FaTrash, FaTag, FaPencil, FaPlus } from "react-icons/fa6";
-import { useFocus, type FocusSession } from "@/hooks/useFocus";
+import { useFocus, type FocusSession, type SessionAttribution } from "@/hooks/useFocus";
 import { formatGems } from "@/lib/rewards";
 
 const UNDO_WINDOW_MS = 8000;
@@ -119,10 +119,11 @@ export async function addSessionWithUndo(
   startTime: Date,
   endTime: Date,
   includeGems = false,
+  attribution?: SessionAttribution,
 ): Promise<void> {
   const store = useFocus.getState();
-  const reward = includeGems ? await store.addRewardedFocusSession(tag, startTime, endTime) : undefined;
-  const id = reward?.id ?? await store.addFocusSession(tag, startTime, endTime);
+  const reward = includeGems ? await store.addRewardedFocusSession(tag, startTime, endTime, attribution) : undefined;
+  const id = reward?.id ?? await store.addFocusSession(tag, startTime, endTime, attribution);
 
   toast(reward?.amount ? `Session added · +${formatGems(reward.amount)} gems` : "Session added", {
     icon: <FaPlus />,

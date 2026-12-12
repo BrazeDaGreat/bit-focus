@@ -279,6 +279,16 @@ export const formatTimeNew = (
   return "";
 };
 
+/** Human duration, e.g. "1h 12m". Seconds are dropped above the minute mark. */
+export function humanDuration(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const rounded = Math.round(seconds / 60);
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  if (hours === 0) return `${minutes}m`;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
 /**
  * Convert Seconds to Duration Object
  *

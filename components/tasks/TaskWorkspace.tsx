@@ -259,7 +259,7 @@ export function TaskWorkspace({
         const newTask = useTasks.getState().tasks.find((task) => task.id === id);
         try {
           if (!newTask?.uid) throw new Error("Created task is unavailable");
-          await addTimeblock(current.tags[0] || "Focus", planned.start, planned.end, current.title, {
+          await addTimeblock(current.tags[0] || "", planned.start, planned.end, current.title, {
             taskUid: newTask.uid,
             projectUid: destination?.uid,
           });

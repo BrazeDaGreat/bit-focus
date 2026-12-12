@@ -1,17 +1,12 @@
 "use client";
 
-/**
- * Trend Chart
- *
- * The 30-day bar chart on the dashboard. Recharts is the largest dependency on
- * the home page, so the chart lives in its own module and is loaded on demand
- * behind a placeholder of the same height (see `TrendPanel`).
- */
-
-import { type JSX } from "react";
+import type { JSX } from "react";
 import {
   BarChart,
   Bar,
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
   XAxis,
   YAxis,
   Tooltip,
@@ -20,28 +15,45 @@ import {
 
 export interface TrendDatum {
   date: string;
-  hours: number;
+  tick: string;
+  seconds: number;
+  duration: string;
 }
 
-export default function TrendChart({ data }: { data: TrendDatum[] }): JSX.Element {
+interface TrendChartProps {
+  data: TrendDatum[];
+  average: number;
+  bestDate: string;
+}
+
+/** Use clock intervals so the axis lands on hours or whole minutes. */
+function timeTicks(peak: number) {
+  const step = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600]
+    .find((seconds) => seconds * 4 >= peak) ?? 86400;
+  return Array.from({ length: Math.ceil(peak / step) + 1 }, (_, i) => i * step);
+}
+
+function tickLabel(seconds: number) {
+  if (!seconds) return "0";
+  if (seconds < 60) return `${seconds}s`;
+  return seconds < 3600 ? `${seconds / 60}m` : `${seconds / 3600}h`;
+}
+
+export default function TrendChart({ data, average, bestDate }: TrendChartProps): JSX.Element {
+  const ticks = timeTicks(Math.max(...data.map((day) => day.seconds)));
+  const tick = { fontSize: 10, fill: "var(--muted-foreground)", fontFamily: "var(--font-mono)" };
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <BarChart
-        data={data}
-        margin={{ top: 4, right: 4, left: -24, bottom: 0 }}
-      >
+      <BarChart data={data} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
+        <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.65} />
         <XAxis
-          dataKey="date"
-          tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-          tickLine={false}
-          axisLine={false}
-          interval={6}
+          dataKey="date" tick={tick} tickLine={false} axisLine={false}
+          tickFormatter={(date: string) => data.find((day) => day.date === date)?.tick ?? date}
+          minTickGap={22} tickMargin={8} height={24}
         />
         <YAxis
-          tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-          tickLine={false}
-          axisLine={false}
-          width={44}
+          tick={tick} tickLine={false} axisLine={false} width={34}
+          ticks={ticks} domain={[0, ticks[ticks.length - 1]]} tickFormatter={tickLabel}
         />
         <Tooltip
           cursor={{ fill: "var(--muted)", opacity: 0.5 }}
@@ -50,17 +62,17 @@ export default function TrendChart({ data }: { data: TrendDatum[] }): JSX.Elemen
             backgroundColor: "var(--card)",
             border: "1px solid var(--border)",
             borderRadius: 12,
-            color: "var(--foreground)",
           }}
           labelStyle={{ color: "var(--muted-foreground)" }}
-          formatter={(v: number) => [`${v}h`, "Focus"]}
+          itemStyle={{ color: "var(--foreground)" }}
+          formatter={(_, __, item) => [item.payload.duration, "Focus"]}
         />
-        <Bar
-          dataKey="hours"
-          fill="var(--chart-1)"
-          radius={[3, 3, 0, 0]}
-          maxBarSize={14}
-        />
+        <Bar dataKey="seconds" radius={[3, 3, 0, 0]} maxBarSize={32} isAnimationActive={false}>
+          {data.map((day) => (
+            <Cell key={day.date} fill="var(--chart-1)" fillOpacity={day.date === bestDate ? 1 : 0.65} />
+          ))}
+        </Bar>
+        <ReferenceLine y={average} stroke="var(--muted-foreground)" strokeDasharray="4 4" isFront />
       </BarChart>
     </ResponsiveContainer>
   );

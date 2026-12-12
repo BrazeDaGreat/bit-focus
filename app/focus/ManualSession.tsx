@@ -15,8 +15,10 @@ import { Button } from "@/components/ui/button";
 import { GemIcon } from "@/components/rewards/Gem";
 import { DialogFooter } from "@/components/ui/dialog";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { TimeblockOccurrence } from "@/lib/timeblocks";
 import { addSessionWithUndo } from "@/lib/focusUndo";
 import { earnedFor, formatGems, GEM, rateFor } from "@/lib/rewards";
 import { useRewardSettings } from "@/hooks/useRewardSettings";
@@ -37,7 +39,7 @@ import dayjs from "dayjs";
  */
 const formSchema = z
   .object({
-    tag: z.string().min(1, "Tag is required"),
+    tag: z.string().trim(),
     startDate: z.string().min(1, "Start date is required"),
     startHour: z.coerce.number().min(1).max(12),
     startMinute: z.coerce.number().min(0).max(59),
@@ -58,17 +60,18 @@ type FormData = z.infer<typeof formSchema>;
  * Defaults to today's date and the current time so the user only
  * needs to adjust what differs from "right now".
  */
-const getDefaults = (): FormData => {
-  const now = new Date();
-  const hours = now.getHours();
+const getDefaults = (occurrence?: TimeblockOccurrence): FormData => {
+  const start = occurrence?.start ?? new Date();
+  const hours = start.getHours();
+  const duration = occurrence ? Math.round((+occurrence.end - +start) / 1000) : 25 * 60;
   return {
-    tag: "",
-    startDate: dayjs(now).format("YYYY-MM-DD"),
+    tag: occurrence?.block.tag ?? "",
+    startDate: dayjs(start).format("YYYY-MM-DD"),
     startHour: hours === 0 ? 12 : hours > 12 ? hours - 12 : hours,
-    startMinute: now.getMinutes(),
+    startMinute: start.getMinutes(),
     startPeriod: hours >= 12 ? "PM" : "AM",
-    minutes: 25,
-    seconds: 0,
+    minutes: Math.floor(duration / 60),
+    seconds: duration % 60,
   };
 };
 
@@ -89,12 +92,15 @@ const getDefaults = (): FormData => {
  */
 export default function ManualSessionDialog({
   trigger,
-}: {
-  trigger: ReactElement;
-}): JSX.Element {
+  occurrence,
+  onClose,
+}:
+  | { trigger: ReactElement; occurrence?: never; onClose?: never }
+  | { trigger?: never; occurrence: TimeblockOccurrence; onClose: () => void }
+): JSX.Element {
   const { savedTags } = useTag();
   const rewardSettings = useRewardSettings();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!occurrence);
   const saving = useRef(false);
 
   const {
@@ -105,7 +111,7 @@ export default function ManualSessionDialog({
     reset,
   } = useForm<FormData>({
     resolver: zodResolver(formSchema),
-    defaultValues: getDefaults(),
+    defaultValues: getDefaults(occurrence),
   });
 
   const [tag, minutes, seconds] = useWatch({ control, name: ["tag", "minutes", "seconds"] });
@@ -117,9 +123,8 @@ export default function ManualSessionDialog({
   const handleOpenChange = (nextOpen: boolean): void => {
     if (saving.current) return;
     setOpen(nextOpen);
-    if (nextOpen) {
-      reset(getDefaults());
-    }
+    if (nextOpen) reset(getDefaults(occurrence));
+    else onClose?.();
   };
 
   const onSubmit: SubmitHandler<FormData> = async (data, event) => {
@@ -149,8 +154,12 @@ export default function ManualSessionDialog({
 
     saving.current = true;
     try {
-      await addSessionWithUndo(data.tag, startTime, endTime, includeGems);
+      const block = occurrence?.block;
+      await addSessionWithUndo(data.tag, startTime, endTime, includeGems,
+        block && { taskUid: block.taskUid, projectUid: block.projectUid },
+      );
       setOpen(false);
+      onClose?.();
     } catch (error) {
       console.error("Failed to add manual focus session:", error);
       toast.error("Couldn't save the session. Try again.");
@@ -165,7 +174,11 @@ export default function ManualSessionDialog({
       onOpenChange={handleOpenChange}
       trigger={trigger}
       title="Add session manually"
-      description="Log a focus session you forgot to record with the timer."
+      description={occurrence
+        ? `Log focus for ${occurrence.block.title || "this time block"}. The plan stays on your calendar.`
+        : "Log a focus session you forgot to record with the timer."}
+      dialogContentClassName="max-h-[94dvh] grid-rows-[auto_minmax(0,1fr)]"
+      dialogBodyClassName="overflow-y-auto overscroll-contain px-1"
       contentClassName="max-h-[94dvh]"
       bodyClassName="pt-1"
     >
@@ -173,14 +186,14 @@ export default function ManualSessionDialog({
           <div className="space-y-4 py-2 pb-4">
             {/* Tag Field */}
             <div className="space-y-2">
-              <Label htmlFor="manual-tag">Tag</Label>
+              <Label htmlFor="manual-tag">Tag (optional)</Label>
               <Controller
                 name="tag"
                 control={control}
                 render={({ field }) => (
                   <Input
                     id="manual-tag"
-                    placeholder="Enter tag"
+                    placeholder="No tag"
                     {...field}
                     className={errors.tag ? "border-red-500" : ""}
                   />
@@ -220,11 +233,12 @@ export default function ManualSessionDialog({
                 name="startDate"
                 control={control}
                 render={({ field }) => (
-                  <Input
+                  <DatePicker
                     id="manual-startDate"
-                    type="date"
-                    {...field}
-                    className={errors.startDate ? "border-red-500" : ""}
+                    label="Start date"
+                    value={field.value}
+                    onChange={field.onChange}
+                    invalid={!!errors.startDate}
                   />
                 )}
               />

@@ -33,6 +33,7 @@ import type { TimeBlock } from "@/lib/db";
 import { taskDeadline, type Task } from "@/lib/tasks";
 import { expandTimeblocks, type TimeblockOccurrence } from "@/lib/timeblocks";
 import { getTagColor } from "@/lib/utils";
+import ManualSessionDialog from "@/app/focus/ManualSession";
 import { EditFocusSessionDialog } from "@/components/EditFocusSessionDialog";
 import {
   CalendarHeader,
@@ -107,6 +108,7 @@ function CalendarWorkspace() {
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const [moving, setMoving] = useState(false);
+  const [manualOccurrence, setManualOccurrence] = useState<TimeblockOccurrence | null>(null);
   const [selectedSession, setSelectedSession] = useState<FocusSession | null>(
     null,
   );
@@ -154,11 +156,11 @@ function CalendarWorkspace() {
   useEffect(() => {
     function beginGesture() {
       // Keep this value for the entire gesture, even after outside-down dismisses a panel.
-      ignoreSelectionGesture.current = !!editor || !!pendingMove || !!selectedSession || !!menu || templatePanelOpen;
+      ignoreSelectionGesture.current = !!editor || !!pendingMove || !!manualOccurrence || !!selectedSession || !!menu || templatePanelOpen;
     }
     window.addEventListener("pointerdown", beginGesture, true);
     return () => window.removeEventListener("pointerdown", beginGesture, true);
-  }, [editor, pendingMove, selectedSession, menu, templatePanelOpen]);
+  }, [editor, pendingMove, manualOccurrence, selectedSession, menu, templatePanelOpen]);
   useEffect(() => {
     void loadTasks();
     void loadProjects();
@@ -210,7 +212,7 @@ function CalendarWorkspace() {
         )
       )
         return;
-      if (editor || pendingMove || selectedSession || menu || templatePanelOpen) return;
+      if (editor || pendingMove || manualOccurrence || selectedSession || menu || templatePanelOpen) return;
       const key = event.key.toLowerCase();
       if (key === "d") setView("day");
       else if (key === "w") setView("week");
@@ -227,7 +229,7 @@ function CalendarWorkspace() {
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [view, editor, pendingMove, selectedSession, menu, templatePanelOpen]);
+  }, [view, editor, pendingMove, manualOccurrence, selectedSession, menu, templatePanelOpen]);
 
   const range = useMemo(() => periodRange(date, view), [date, view]);
   const visibleRange = useMemo(() => renderRange(date, view), [date, view]);
@@ -264,7 +266,7 @@ function CalendarWorkspace() {
       ...savedTags.map((tag) => tag.t),
       ...timeblocks.map((block) => block.tag),
       ...focusSessions.map((session) => session.tag),
-      ...openTasks.map((task) => task.primaryTag || task.tags[0] || "Focus"),
+      ...openTasks.map((task) => task.primaryTag || task.tags[0] || ""),
     ]);
     return [...names]
       .sort((a, b) => a.localeCompare(b))
@@ -284,7 +286,7 @@ function CalendarWorkspace() {
                 task.uid === occurrence.block.taskUid && !task.deletedAt,
             )?.title ||
             occurrence.block.title ||
-            occurrence.block.tag,
+            occurrence.block.tag || "Time block",
           start: occurrence.start,
           end: occurrence.end,
           tag: occurrence.block.tag,
@@ -308,7 +310,7 @@ function CalendarWorkspace() {
           id: `session:${session.uid || session.id}`,
           title:
             tasks.find((task) => task.uid === session.taskUid)?.title ||
-            session.tag,
+            session.tag || "Untagged",
           start,
           end,
           tag: session.tag,
@@ -321,7 +323,7 @@ function CalendarWorkspace() {
     if (filters.deadlines)
       for (const task of openTasks) {
         const deadline = taskDeadline(task),
-          tag = task.primaryTag || task.tags[0] || "Focus";
+          tag = task.primaryTag || task.tags[0] || "";
         if (
           !deadline ||
           deadline < visibleRange.start ||
@@ -409,7 +411,7 @@ function CalendarWorkspace() {
       );
     else {
       const { tag, title, startTime, endTime, ...extras } = updates;
-      await addTimeblock(tag || "Focus", startTime!, endTime!, title, {
+      await addTimeblock(tag || "", startTime!, endTime!, title, {
         ...extras,
         ...attribution,
       });
@@ -478,7 +480,7 @@ function CalendarWorkspace() {
     try {
       const project = projects.find((item) => item.id === task.projectId);
       const block = await addTimeblock(
-        task.primaryTag || task.tags[0] || "Focus",
+        task.primaryTag || task.tags[0] || "",
         start,
         addMinutes(start, duration),
         task.title,
@@ -502,7 +504,7 @@ function CalendarWorkspace() {
     }
   }
   function selectSlot(slot: SlotInfo) {
-    if (editor || pendingMove || selectedSession || menu || templatePanelOpen || ignoreSelectionGesture.current || view === "month") return;
+    if (editor || pendingMove || manualOccurrence || selectedSession || menu || templatePanelOpen || ignoreSelectionGesture.current || view === "month") return;
     const point = slot.box ? { x: slot.box.clientX, y: slot.box.clientY } : { ...pointer.current };
     const rect = slot.bounds
       ? { left: slot.bounds.left, top: slot.bounds.top, right: slot.bounds.right, bottom: slot.bounds.bottom }
@@ -522,10 +524,10 @@ function CalendarWorkspace() {
         title: draggedTask.title,
         start: now,
         end: addMinutes(now, draggedTask.estimateMinutes || 60),
-        tag: draggedTask.primaryTag || draggedTask.tags[0] || "Focus",
+        tag: draggedTask.primaryTag || draggedTask.tags[0] || "",
         color: getTagColor(
           savedTags,
-          draggedTask.primaryTag || draggedTask.tags[0] || "Focus",
+          draggedTask.primaryTag || draggedTask.tags[0] || "",
         )[0],
         kind: "block",
       }
@@ -640,7 +642,7 @@ function CalendarWorkspace() {
         onOpenDay={openDay} onToday={() => setDate(new Date())}
         onNew={(at, point) => setEditor({ start: at, end: addMinutes(at, 60), point, rect: { left: point.x, top: point.y, right: point.x + 1, bottom: point.y + 1 } })}
         onEdit={editEvent} onStart={(event) => { if (event.occurrence) startOccurrence(event.occurrence); }}
-        onSession={setSelectedSession} onTask={openTask} onPlanTask={(task, at) => void planTask(task, at)}
+        onManual={setManualOccurrence} onSession={setSelectedSession} onTask={openTask} onPlanTask={(task, at) => void planTask(task, at)}
       />
       {editor && (
         <BlockEditor
@@ -651,6 +653,10 @@ function CalendarWorkspace() {
           settings={pomodoroSettings}
           now={now}
           onSave={saveEditor}
+          onManual={(occurrence) => {
+            setEditor(null);
+            setManualOccurrence(occurrence);
+          }}
           onDelete={async (scope) => {
             if (editor.occurrence) {
               await removeOccurrence(editor.occurrence, scope);
@@ -679,6 +685,12 @@ function CalendarWorkspace() {
             onCancel={() => setPendingMove(null)}
           />
         </AnchoredPanel>
+      )}
+      {manualOccurrence && (
+        <ManualSessionDialog
+          occurrence={manualOccurrence}
+          onClose={() => setManualOccurrence(null)}
+        />
       )}
       <EditFocusSessionDialog
         session={selectedSession}

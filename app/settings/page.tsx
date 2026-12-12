@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { toast } from "sonner";
+import { BirthDatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -332,16 +333,14 @@ function ProfileForm(): JSX.Element {
       <Well className="grid gap-3 p-3 sm:grid-cols-2">
         <div className="grid gap-1.5 sm:col-span-2">
           <Label htmlFor="settings-name">Name</Label>
-          <Input id="settings-name" value={draftName} onChange={(e) => setDraftName(e.target.value)} className={FIELD_CLASS} />
+          <Input id="settings-name" name="name" autoComplete="name" value={draftName} onChange={(e) => setDraftName(e.target.value)} className={FIELD_CLASS} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="settings-dob">Date of birth</Label>
-          <Input
+          <BirthDatePicker
             id="settings-dob"
-            type="date"
             value={draftDob}
-            max={dayjs().format("YYYY-MM-DD")}
-            onChange={(e) => setDraftDob(e.target.value)}
+            onChange={setDraftDob}
             className={FIELD_CLASS}
           />
         </div>

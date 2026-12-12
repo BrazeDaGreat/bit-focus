@@ -12,6 +12,7 @@ interface TagBadgeProps {
 export default function TagBadge(props: TagBadgeProps) {
   const { savedTags } = useTag()
   const { tag } = props;
+  if (!tag) return <span className="text-xs text-muted-foreground">Untagged</span>;
   let color = stringToHexColor(tag, 0.6);
   const isSaved = savedTags.find(c => c.t === tag)
   if (isSaved) {

@@ -3,6 +3,16 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
+## \`v0.26.0-beta\` (2026-12-12) — Calendar & Focus
+- Added: Plan a time block without a tag, or choose No tag to clear one.
+- Added: Choose Create manual focus session on a planned block to review its date, time, duration and tag before logging it. Repeating blocks use the day you clicked. The plan stays in place, and the session keeps any linked task and project.
+- Changed: Where the time went shows total focus, a segmented bar and each tag’s share. Choose the last 7 days or 2, 3, 4 or 8 weeks. Select a tag to set its weekly goal.
+- Changed: Daily focus has its own range, starting at 30 days. See your daily average, best day and days focused above a chart that fills the card.
+- Changed: Week in review keeps comparisons beside the numbers. Select Completed to see the task list.
+- Changed: Consistency fills the card with a yearly heatmap and four stats. Select a day to see focus time and session count, then open it in Calendar. Previous years show their longest streak.
+- Changed: Manage tags opens a dialog on desktop and a drawer on phones. Saved tags and weekly goals come first, with a compact form for new tags and confirmation before removal.
+- Changed: Date fields use the app calendar throughout. Jump to a month and year when setting your date of birth, or clear the date to leave it blank.
+
 ## \`v0.25.4 (LTS)\` (2026-12-06) — Notes Page Types & Themes
 - Added: Built-in Notes page types via New page, including the existing Note alongside Journal, Timeline, Canvas, and Kanban.
 - Added: Dated Journal pages with a side editor and themed calendar.

@@ -27,7 +27,7 @@
 
 "use client";
 
-import { useMemo, useState, type JSX } from "react";
+import { useState, type JSX } from "react";
 import { useConfig } from "@/hooks/useConfig";
 import { useTag } from "@/hooks/useTag";
 import { useSync } from "@/hooks/useSync";
@@ -137,9 +137,7 @@ export default function Onboarding(): JSX.Element {
 
   // Identity
   const [name, setName] = useState("");
-  const [day, setDay] = useState("");
-  const [month, setMonth] = useState("");
-  const [year, setYear] = useState("");
+  const [dob, setDob] = useState("");
   const [currency, setCurrency] = useState("USD");
 
   // Tags
@@ -163,23 +161,7 @@ export default function Onboarding(): JSX.Element {
   const trimmedName = name.trim();
   const hasName = trimmedName.length > 0;
 
-  const dobDate = useMemo(() => {
-    if (!day || !month || !year) return null;
-    const d = Number(day);
-    const m = Number(month);
-    const y = Number(year);
-    const valid =
-      d >= 1 &&
-      d <= 31 &&
-      m >= 1 &&
-      m <= 12 &&
-      y >= 1900 &&
-      y <= new Date().getFullYear();
-    return valid ? new Date(y, m - 1, d) : null;
-  }, [day, month, year]);
-
-  const dobTouched = !!(day || month || year);
-  const dobInvalid = dobTouched && !dobDate;
+  const dobDate = dob ? dayjs(dob).toDate() : null;
 
   const webhookTrimmed = webhook.trim();
   const hasWebhook = webhookTrimmed.length > 0;
@@ -188,7 +170,7 @@ export default function Onboarding(): JSX.Element {
 
   /** Whether the current step may advance to the next. */
   const canAdvance = (() => {
-    if (step === 3) return hasName && !dobInvalid; // identity
+    if (step === 3) return hasName; // identity
     if (step === 5) return !webhookInvalid; // notifications
     return true;
   })();
@@ -301,15 +283,10 @@ export default function Onboarding(): JSX.Element {
                   <IdentityStep
                     name={name}
                     setName={setName}
-                    day={day}
-                    setDay={setDay}
-                    month={month}
-                    setMonth={setMonth}
-                    year={year}
-                    setYear={setYear}
+                    dob={dob}
+                    setDob={setDob}
                     currency={currency}
                     setCurrency={setCurrency}
-                    dobInvalid={dobInvalid}
                   />
                 )}
                 {step === 4 && (

@@ -2,6 +2,7 @@
 
 import { Repeat2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { describeTaskRecurrence, type TaskRecurrence } from "@/lib/tasks";
@@ -60,11 +61,13 @@ export function TaskRepeatPicker({ value, baseDate, onChange }: {
             </button>;
           })}
         </div>}
-        <label className="block space-y-1.5 text-xs text-muted-foreground">
+        <div className="space-y-1.5 text-xs text-muted-foreground">
           <span>End date (optional)</span>
-          <Input aria-label="Repeat end date" type="date" value={value.until ?? ""} className="h-9 rounded-lg bg-muted/50 font-mono tabular-nums"
-            onChange={(event) => onChange({ ...value, until: event.target.value || undefined })} />
-        </label>
+          <DatePicker label="Repeat end date" value={value.until} placeholder="No end date"
+            className="h-9 bg-muted/50 text-foreground"
+            onChange={(until) => onChange({ ...value, until })}
+            onClear={() => onChange({ ...value, until: undefined })} />
+        </div>
         <p className="text-xs text-muted-foreground">Next task appears on completion, from the previous deadline or completion day. Subtasks are not copied; logged time starts at zero.</p>
         {value.freq === "monthly" && <p className="text-xs text-muted-foreground">Short months use their last day, then return to the original date.</p>}
       </>}

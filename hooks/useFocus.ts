@@ -64,6 +64,8 @@ export interface FocusSession {
   uid?: string;
 }
 
+export type SessionAttribution = Pick<FocusSession, "taskUid" | "projectUid">;
+
 /** Newest first, by when the session started. */
 function byStartDesc(a: FocusSession, b: FocusSession): number {
   return new Date(b.startTime).getTime() - new Date(a.startTime).getTime();
@@ -86,10 +88,10 @@ interface FocusState {
     tag: string,
     startTime: Date,
     endTime: Date,
-    attribution?: { taskUid?: string; projectUid?: string }
+    attribution?: SessionAttribution
   ) => Promise<number>;
   /** Add a manual session and credit its focus earnings. */
-  addRewardedFocusSession: (tag: string, startTime: Date, endTime: Date) =>
+  addRewardedFocusSession: (tag: string, startTime: Date, endTime: Date, attribution?: SessionAttribution) =>
     Promise<{ id: number; uid: string; amount: number }>;
   /**
    * Insert sessions that carry their own uid, skipping any uid already
@@ -227,8 +229,8 @@ export const useFocus = create<FocusState>((set) => ({
     return id;
   },
 
-  addRewardedFocusSession: async (tag, startTime, endTime) => {
-    const session = { tag, startTime, endTime, uid: mintUid() };
+  addRewardedFocusSession: async (tag, startTime, endTime, attribution = {}) => {
+    const session = { ...attribution, tag, startTime, endTime, uid: mintUid() };
     const { id, amount } = await useRewards.getState().saveRewardedSession(session);
     set((state) => ({
       focusSessions: [{ ...session, id }, ...state.focusSessions].sort(byStartDesc),

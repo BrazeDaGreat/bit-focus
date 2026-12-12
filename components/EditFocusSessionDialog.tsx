@@ -11,6 +11,7 @@
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { FocusSession } from "@/hooks/useFocus";
@@ -21,12 +22,13 @@ import { useEffect } from "react";
 import type { JSX } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
+import { format } from "date-fns";
 
 /**
  * Zod schema for form validation
  */
 const formSchema = z.object({
-  tag: z.string().min(1, "Tag is required"),
+  tag: z.string().trim(),
   startDate: z.string().min(1, "Start date is required"),
   startHour: z.coerce.number().min(1).max(12),
   startMinute: z.coerce.number().min(0).max(59),
@@ -79,7 +81,7 @@ export function EditFocusSessionDialog({
 
     return {
       tag: item.tag,
-      startDate: item.startTime.toISOString().split("T")[0],
+      startDate: format(item.startTime, "yyyy-MM-dd"),
       startHour: defaultHour,
       startMinute: defaultMinute,
       startPeriod: defaultPeriod,
@@ -117,7 +119,7 @@ export function EditFocusSessionDialog({
     }
 
     // Create new start time with both date and time
-    const newStartTime = new Date(data.startDate);
+    const newStartTime = new Date(`${data.startDate}T00:00:00`);
     newStartTime.setHours(hour24, data.startMinute, 0, 0);
 
     const newEndTime = new Date(
@@ -148,14 +150,14 @@ export function EditFocusSessionDialog({
           <div className="space-y-4 py-2 pb-4">
             {/* Tag Field */}
             <div className="space-y-2">
-              <Label htmlFor="edit-tag">Tag</Label>
+              <Label htmlFor="edit-tag">Tag (optional)</Label>
               <Controller
                 name="tag"
                 control={control}
                 render={({ field }) => (
                   <Input
                     id="edit-tag"
-                    placeholder="Enter tag"
+                    placeholder="No tag"
                     {...field}
                     className={errors.tag ? "border-red-500" : ""}
                   />
@@ -173,11 +175,12 @@ export function EditFocusSessionDialog({
                 name="startDate"
                 control={control}
                 render={({ field }) => (
-                  <Input
+                  <DatePicker
                     id="edit-startDate"
-                    type="date"
-                    {...field}
-                    className={errors.startDate ? "border-red-500" : ""}
+                    label="Start date"
+                    value={field.value}
+                    onChange={field.onChange}
+                    invalid={!!errors.startDate}
                   />
                 )}
               />

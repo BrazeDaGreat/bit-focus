@@ -8,7 +8,7 @@ import {
   isValid,
   parse,
 } from "date-fns";
-import { ChevronDown, Link2, Play, Repeat2, Trash2, X } from "lucide-react";
+import { ChevronDown, Clock3, Link2, Play, Repeat2, Trash2, X } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { toast } from "sonner";
 import type { TimeBlock, TimeblockRecurrence } from "@/lib/db";
@@ -22,6 +22,7 @@ import {
   type TimeblockOccurrence,
 } from "@/lib/timeblocks";
 import { cn, getTagColor } from "@/lib/utils";
+import { DatePicker } from "@/components/ui/date-picker";
 import { AnchoredPanel } from "./anchored-panel";
 import {
   FIELD,
@@ -48,6 +49,7 @@ interface EditorProps {
   onSave: (updates: Partial<TimeBlock>, scope: SeriesScope) => Promise<void>;
   onDelete: (scope: SeriesScope) => Promise<void>;
   onStart: () => void;
+  onManual: (occurrence: TimeblockOccurrence) => void;
   onClose: () => void;
 }
 
@@ -108,12 +110,14 @@ export function BlockEditor({
   onSave,
   onDelete,
   onStart,
+  onManual,
   onClose,
 }: EditorProps) {
-  const original = target.occurrence?.block;
+  const occurrence = target.occurrence;
+  const original = occurrence?.block;
   const [title, setTitle] = useState(original?.title || "");
   const [taskUid, setTaskUid] = useState(original?.taskUid || "");
-  const [tag, setTag] = useState(original?.tag || "Focus");
+  const [tag, setTag] = useState(original?.tag || "");
   const [startDate, setStartDate] = useState(
     format(target.start, "yyyy-MM-dd"),
   );
@@ -163,9 +167,8 @@ export function BlockEditor({
     isValid(start) &&
     isValid(end) &&
     end > start &&
-    !!tag.trim() &&
     (repeat !== "weekly" || !!days.length) &&
-    (!until || until >= startDate);
+    (repeat === "none" || !until || until >= startDate);
   const hint = valid
     ? pomodoroHint(minutesBetween(start, end), settings)
     : null;
@@ -311,7 +314,7 @@ export function BlockEditor({
                         onClick={() => {
                           setTaskUid(task.uid!);
                           setTitle(task.title);
-                          setTag(task.primaryTag || task.tags[0] || "Focus");
+                          setTag(task.primaryTag || task.tags[0] || "");
                           setPickerOpen(false);
                         }}
                       >
@@ -350,14 +353,14 @@ export function BlockEditor({
                   id="block-tag"
                   type="button"
                   className={cn(FIELD, "flex items-center gap-2 text-left")}
-                  aria-label={`Choose tag, current tag ${tag}`}
+                  aria-label={`Choose tag, current tag ${tag || "none"}`}
                 >
                   <span
                     className="size-2 shrink-0 rounded-full"
-                    style={{ background: getTagColor(savedTags, tag)[0] }}
+                    style={{ background: tag ? getTagColor(savedTags, tag)[0] : "var(--muted-foreground)" }}
                   />
                   <span className="min-w-0 flex-1 truncate">
-                    {tag || "Choose a tag"}
+                    {tag || "No tag"}
                   </span>
                   <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
                 </button>
@@ -383,6 +386,20 @@ export function BlockEditor({
                     }}
                   />
                   <div className="min-h-0 overflow-y-auto overscroll-contain">
+                    {!newTag && (
+                      <button
+                        type="button"
+                        aria-pressed={!tag}
+                        className={cn(QUIET, "w-full justify-start", !tag && "bg-muted text-foreground")}
+                        onClick={() => {
+                          setTag("");
+                          setTagPickerOpen(false);
+                        }}
+                      >
+                        <span className="size-2 rounded-full border border-muted-foreground" />
+                        No tag
+                      </button>
+                    )}
                     {matchingTags.map(({ t }) => (
                       <button
                         key={t}
@@ -446,22 +463,20 @@ export function BlockEditor({
               </Popover.Portal>
             </Popover.Root>
           </div>
-          <div className="grid grid-cols-[1.35fr_1fr_1fr] gap-2">
-            <div className="min-w-0 space-y-1">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="col-span-2 min-w-0 space-y-1">
               <label
                 htmlFor="block-start-date"
                 className="text-xs text-muted-foreground"
               >
                 Date
               </label>
-              <input
+              <DatePicker
                 id="block-start-date"
-                aria-label="Block date"
-                type="date"
-                className={cn(FIELD, "px-2 font-mono text-xs tabular-nums")}
+                label="Block date"
+                className={FIELD}
                 value={startDate}
-                required
-                onChange={(event) => setStartDate(event.target.value)}
+                onChange={setStartDate}
               />
             </div>
             <div className="min-w-0 space-y-1">
@@ -506,7 +521,7 @@ export function BlockEditor({
           )}
           {!valid && (
             <p className="text-xs text-destructive">
-              Choose a tag, an end after the start, and valid repeat dates.
+              Choose an end after the start and valid repeat dates.
             </p>
           )}
           <fieldset className="space-y-2">
@@ -582,13 +597,15 @@ export function BlockEditor({
                 >
                   Until (optional)
                 </label>
-                <input
+                <DatePicker
                   id="block-until"
-                  type="date"
-                  min={startDate}
-                  className={cn(FIELD, "font-mono tabular-nums")}
+                  label="Repeat end date"
+                  minimum={startDate}
+                  className={FIELD}
+                  placeholder="No end date"
                   value={until}
-                  onChange={(event) => setUntil(event.target.value)}
+                  onChange={setUntil}
+                  onClear={() => setUntil("")}
                 />
                 <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Repeat2 className="size-3" />
@@ -669,6 +686,17 @@ export function BlockEditor({
                 >
                   <Trash2 className="size-4" />
                   Delete
+                </button>
+              )}
+              {occurrence && (
+                <button
+                  type="button"
+                  className={cn(QUIET, "w-full")}
+                  disabled={busy}
+                  onClick={() => onManual(occurrence)}
+                >
+                  <Clock3 className="size-4" />
+                  Create manual focus session
                 </button>
               )}
             </div>
