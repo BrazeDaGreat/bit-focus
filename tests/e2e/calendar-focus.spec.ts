@@ -74,11 +74,11 @@ test("log a repeating block from its selected date and keep the planned series",
   await block.click();
   await page.getByRole("button", { name: "Create manual focus session" }).click();
   await expect(page.locator("#manual-tag")).toHaveValue("Study");
-  await expect(page.locator("#manual-startDate")).toHaveText("Oct 26, 2026");
+  await expect(page.locator("#manual-startDate")).toHaveValue("2026-10-26");
   await expect(page.locator("#manual-startHour")).toHaveValue("1");
   await expect(page.locator("#manual-startMinute")).toHaveValue("15");
   await expect(page.locator("#manual-minutes")).toHaveValue("75");
-  await page.locator("#manual-startDate").click();
+  await page.getByRole("button", { name: "Choose start date from calendar" }).click();
   await page.locator('[data-slot="calendar"] button[data-selected-single="true"]').click();
   await page.getByRole("button", { name: "Add session", exact: true }).click();
   await expect(page.locator(".calendar-session")).toHaveCount(1);
@@ -97,6 +97,33 @@ test("log a repeating block from its selected date and keep the planned series",
     return row && { project: row.projectUid, hour: (row.startTime as Date).getHours() };
   });
   expect(session).toEqual({ project: "project", hour: 13 });
+});
+
+test("type a precise start date when adding a manual focus session", async ({ page }) => {
+  await seed(page);
+  await page.goto("/focus");
+  await page.getByRole("button", { name: "Add manual", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add session manually" });
+  const startDate = dialog.getByRole("textbox", { name: "Start date" });
+  const addSession = dialog.getByRole("button", { name: "Add session", exact: true });
+
+  await startDate.fill("2024-02-30");
+  await addSession.click();
+  await expect(startDate).toHaveAccessibleDescription("Enter a valid date in YYYY-MM-DD format");
+  await expect(startDate).toBeFocused();
+
+  await startDate.fill("2024-02-28");
+  await dialog.getByRole("button", { name: "Choose start date from calendar" }).click();
+  const calendar = page.locator('[data-slot="calendar"]');
+  await expect(calendar.locator('button[data-selected-single="true"]')).toHaveText("28");
+  await calendar.getByRole("button", { name: "Thursday, February 29th, 2024", exact: true }).click();
+  await expect(startDate).toHaveValue("2024-02-29");
+
+  await startDate.fill("2020-02-29");
+  await addSession.click();
+  await expect(dialog).toBeHidden();
+  await page.goto("/calendar?view=day&date=2020-02-29");
+  await expect(page.locator(".calendar-session")).toHaveCount(1);
 });
 
 test("remove a block tag and log untagged time on mobile", async ({ page }) => {

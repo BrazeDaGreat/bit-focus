@@ -40,7 +40,7 @@ import dayjs from "dayjs";
 const formSchema = z
   .object({
     tag: z.string().trim(),
-    startDate: z.string().min(1, "Start date is required"),
+    startDate: z.string().min(1, "Start date is required").date("Enter a valid date in YYYY-MM-DD format"),
     startHour: z.coerce.number().min(1).max(12),
     startMinute: z.coerce.number().min(0).max(59),
     startPeriod: z.enum(["AM", "PM"]),
@@ -238,12 +238,14 @@ export default function ManualSessionDialog({
                     label="Start date"
                     value={field.value}
                     onChange={field.onChange}
+                    textInput={{ name: field.name, onBlur: field.onBlur, ref: field.ref }}
                     invalid={!!errors.startDate}
+                    describedBy={errors.startDate ? "manual-startDate-error" : undefined}
                   />
                 )}
               />
               {errors.startDate && (
-                <p className="text-sm text-red-500">
+                <p id="manual-startDate-error" className="text-sm text-red-500">
                   {errors.startDate.message}
                 </p>
               )}
