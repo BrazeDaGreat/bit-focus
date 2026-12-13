@@ -144,7 +144,7 @@ export function durationLabel(minutes: number) {
 }
 
 // Full sessions and plans share non-overlapping columns for both block styles.
-// Pill sessions keep an edge lane; pending selections overlay without taking a column.
+// Pills only need a narrow edge lane where they overlap a plan.
 export function createTimeblocksLayout(
   display: CalendarDisplay,
 ): DayLayoutFunction<CalendarEvent> {
@@ -152,6 +152,10 @@ export function createTimeblocksLayout(
     const metrics = slotMetrics as {
       getRange: (start: Date, end: Date) => { top: number; height: number };
     };
+    function cardRange(event: CalendarEvent) {
+      const { top, height } = metrics.getRange(event.start, event.end);
+      return { top, height: `calc(${height}% - 2px)` };
+    }
     const plans = events
       .filter(
         (event) =>
@@ -168,7 +172,8 @@ export function createTimeblocksLayout(
       event: CalendarEvent;
       style: CSSProperties & { xOffset: number | string };
     }[] = [];
-    const laneWidth = sessions.length ? 18 : 4;
+    const edgePills = new Set<CalendarEvent>();
+    const pillWidth = 22;
     const groups: CalendarEvent[][] = [];
     let groupEnd = -Infinity;
     for (const event of plans) {
@@ -180,6 +185,11 @@ export function createTimeblocksLayout(
       );
     }
     for (const group of groups) {
+      const overlapping = sessions.filter((session) =>
+        group.some((plan) => plan.start < session.end && session.start < plan.end),
+      );
+      overlapping.forEach((session) => edgePills.add(session));
+      const laneWidth = overlapping.length ? pillWidth + 4 : 2;
       const columns: Date[] = [];
       const assigned = group.map((event) => {
         let column = columns.findIndex((end) => end <= event.start);
@@ -192,23 +202,26 @@ export function createTimeblocksLayout(
         result.push({
           event,
           style: {
-            ...metrics.getRange(event.start, event.end),
+            ...cardRange(event),
             width: `calc(${fraction}% - ${laneWidth / columns.length + 2}px)`,
             xOffset: `calc(${fraction * column}% - ${(laneWidth * column) / columns.length}px)`,
           },
         }),
       );
     }
-    sessions.forEach((event) =>
+    sessions.forEach((event) => {
+      const width = edgePills.has(event)
+        ? `${pillWidth}px`
+        : "min(160px, 100% - 4px)";
       result.push({
         event,
         style: {
-          ...metrics.getRange(event.start, event.end),
-          width: "10px",
-          xOffset: "calc(100% - 12px)",
+          ...cardRange(event),
+          width,
+          xOffset: `calc(100% - 2px - ${width})`,
         },
-      }),
-    );
+      });
+    });
     events
       .filter((event) => event.kind === "pending")
       .forEach((event) =>

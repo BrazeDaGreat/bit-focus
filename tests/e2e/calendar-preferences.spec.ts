@@ -9,8 +9,21 @@ async function seedCalendar(page: Page) {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const tx = db.transaction("configuration", "readwrite");
+    const tx = db.transaction(["configuration", "timeblocks", "focus"], "readwrite");
     tx.objectStore("configuration").put({ name: "Calendar tester", dob: null, webhook: "", currency: "USD" });
+    const start = new Date();
+    start.setHours(12, 0, 0, 0);
+    const hour = 60 * 60_000;
+    tx.objectStore("timeblocks").put({
+      uid: "review", title: "Review the assignment with the study group", tag: "Study",
+      startTime: start, endTime: new Date(+start + hour),
+    });
+    for (const offset of [0, 2]) {
+      tx.objectStore("focus").put({
+        uid: `focus-${offset}`, tag: offset ? "Reading" : "Study",
+        startTime: new Date(+start + offset * hour), endTime: new Date(+start + (offset + 1) * hour),
+      });
+    }
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -27,6 +40,25 @@ async function openOptions(page: Page, submenu: string) {
   await trigger.focus();
   await trigger.press("ArrowRight");
 }
+
+test("week zoom enlarges labels and only overlapping sessions use the edge lane", async ({ page }) => {
+  await seedCalendar(page);
+  const block = page.locator(".calendar-block");
+  const title = block.locator(".calendar-title");
+  await expect(title).toHaveCSS("font-size", "14px");
+  await openOptions(page, "Zoom");
+  await page.getByRole("menuitemradio", { name: "Expanded" }).click();
+  await expect(title).toHaveCSS("font-size", "16px");
+  await block.scrollIntoViewIfNeeded();
+  await expect(block.locator(".calendar-time")).toBeInViewport();
+  expect(await title.evaluate((node) => node.clientHeight > parseFloat(getComputedStyle(node).lineHeight))).toBe(true);
+  const reading = page.getByLabel("Focus session: Reading");
+  const study = page.getByLabel("Focus session: Study");
+  await expect(reading.locator(".calendar-title")).toHaveCSS("writing-mode", "horizontal-tb");
+  await expect(study.locator(".calendar-title")).toHaveCSS("writing-mode", "vertical-rl");
+  const plan = (await block.boundingBox())!;
+  expect((await study.boundingBox())!.x).toBeGreaterThanOrEqual(plan.x + plan.width);
+});
 
 for (const zoom of ["Compact", "Expanded"]) {
   test(`${zoom} zoom and calendar preferences survive refresh and navigation`, async ({ page }) => {

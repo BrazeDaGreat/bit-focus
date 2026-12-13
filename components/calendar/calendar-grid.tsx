@@ -1,10 +1,7 @@
 "use client";
 
 import {
-  useEffect,
   useMemo,
-  useRef,
-  useState,
   cloneElement,
   type HTMLAttributes,
   type ReactElement,
@@ -67,17 +64,17 @@ function DayHeader({
 }) {
   return (
     <span
-      className="flex flex-col items-center gap-1 py-2"
+      className="flex flex-col items-center gap-0.5 py-2"
       onContextMenu={() =>
         onContextTarget({ kind: "slot", day: startOfDay(date), time: null })
       }
     >
-      <span className="text-[11px] text-muted-foreground">
+      <span className="text-[13px] font-medium text-muted-foreground">
         {format(date, "EEE")}
       </span>
       <span
         className={cn(
-          "grid size-8 place-items-center rounded-lg font-mono text-lg tabular-nums",
+          "grid size-10 place-items-center rounded-xl text-2xl tabular-nums",
           isSameDay(date, new Date()) &&
             "bg-primary/12 font-semibold text-primary",
         )}
@@ -91,85 +88,47 @@ function DayHeader({
 function CalendarEventContent({
   event,
   settings,
-  month,
-  display,
 }: EventProps<CalendarEvent> & {
   settings: { focusDuration: number; breakDuration: number };
-  month: boolean;
-  display: CalendarDisplay;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setHeight(entry.contentRect.height),
-    );
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  const hint = pomodoroHint(minutesBetween(event.start, event.end), settings);
   if (event.kind === "pending")
     return (
-      <div className="h-full overflow-hidden font-mono text-[11px] tabular-nums">
+      <div className="h-full truncate tabular-nums">
         {formatTimeRange(event.start, event.end)}
       </div>
     );
   if (event.kind === "deadline")
-    return <div className="truncate text-[11px]">{event.title}</div>;
-  if (event.kind === "session")
-    return (
-      <div
-        ref={ref}
-        className="h-full overflow-hidden"
-        aria-label={`Focus session: ${event.title}`}
-        title={`${event.title} · ${format(event.start, "h:mm a")} – ${format(event.end, "h:mm a")}`}
-      >
-        {(month || display.sessions === "full" || height >= 64) && (
-          <span
-            className={cn(
-              "block truncate text-[11px] leading-snug",
-              !month &&
-                display.sessions === "pills" &&
-                "[writing-mode:vertical-rl]",
-            )}
-          >
-            {event.title}
-          </span>
-        )}
-        {display.sessions === "full" && height >= 35 && (
-          <p className="mt-1 truncate font-mono text-[10px] tabular-nums opacity-75">
-            {formatTimeRange(event.start, event.end)}
-          </p>
-        )}
-      </div>
-    );
+    return <div className="truncate">{event.title}</div>;
+  const hint =
+    event.kind === "block" &&
+    pomodoroHint(minutesBetween(event.start, event.end), settings);
   return (
     <div
-      ref={ref}
-      className="h-full overflow-hidden"
+      className="calendar-entry h-full overflow-clip"
+      aria-label={
+        event.kind === "session" ? `Focus session: ${event.title}` : undefined
+      }
       data-occurrence-key={event.occurrence?.key}
     >
-      <div className="flex items-center gap-1">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium">
+      <div className="calendar-heading flex items-start gap-1">
+        <span className="calendar-title min-w-0 flex-1 font-medium">
           {event.title}
         </span>
         {event.occurrence?.recurring && (
           <Repeat2
             aria-label="Repeating block"
-            className="size-3 shrink-0 opacity-60"
+            className="mt-0.5 size-[0.95em] shrink-0 opacity-80"
           />
         )}
       </div>
-      {height >= 35 && (
-        <p className="mt-1 truncate font-mono text-[10px] tabular-nums opacity-65">
+      <p className="calendar-time truncate tabular-nums">
+        <span className="calendar-range">
           {formatTimeRange(event.start, event.end)}
-        </p>
-      )}
-      {height >= 58 && hint && (
-        <p className="mt-1 truncate font-mono text-[10px] tabular-nums opacity-65">
-          {hint.label}
-        </p>
+        </span>
+        <span className="calendar-start">{format(event.start, "h:mm")}</span>
+      </p>
+      {hint && (
+        <p className="calendar-hint truncate tabular-nums">{hint.label}</p>
       )}
     </div>
   );
@@ -223,14 +182,7 @@ export function CalendarGrid({
       <DayHeader date={day} onContextTarget={onContextTarget} />
     );
     return {
-      event: (props) => (
-        <CalendarEventContent
-          {...props}
-          settings={settings}
-          month={view === "month"}
-          display={display}
-        />
-      ),
+      event: (props) => <CalendarEventContent {...props} settings={settings} />,
       eventWrapper: ({
         event,
         children,
@@ -293,10 +245,12 @@ export function CalendarGrid({
         ),
       },
     };
-  }, [settings, view, display, onContextTarget]);
+  }, [settings, onContextTarget]);
   return (
     <main
       aria-label="Calendar"
+      data-zoom={zoom}
+      data-view={view}
       className="gcal min-h-0 min-w-0 flex-1 overflow-auto px-2 pb-3 md:pr-4"
       style={{ "--row-h": `${ZOOM[zoom]}px` } as CSSProperties}
       onContextMenu={(event) => {
@@ -411,7 +365,7 @@ export function CalendarGrid({
                       background:
                         display.blocks === "seeThrough"
                           ? softTag(event.color)
-                          : `color-mix(in srgb, ${event.color} 14%, var(--card))`,
+                          : `color-mix(in srgb, ${event.color} 24%, var(--card))`,
                       color: "var(--foreground)",
                       ...(display.blocks === "seeThrough"
                         ? { border: `1px solid ${event.color}` }
@@ -505,8 +459,8 @@ export function CalendarGrid({
             color-mix(in srgb, var(--border) 18%, transparent);
         }
         .gcal .rbc-time-gutter {
-          font-family: var(--font-geist-mono), monospace;
-          font-size: 10px;
+          font-size: 13px;
+          font-weight: 500;
           font-variant-numeric: tabular-nums;
           color: var(--muted-foreground);
         }
@@ -549,12 +503,117 @@ export function CalendarGrid({
           border: 0;
           border-radius: 8px;
           padding: 4px 6px;
-          font-size: 12px;
+          font-size: 14px;
           line-height: 1.3;
           box-shadow: none;
         }
         .gcal .rbc-day-slot .rbc-event {
           border: 0;
+          padding: 0;
+          min-height: 16px;
+        }
+        .gcal[data-zoom="compact"] .rbc-event {
+          font-size: 13px;
+        }
+        .gcal[data-zoom="expanded"] .rbc-event {
+          font-size: 16px;
+        }
+        /* Wrap whole lines out of view when the title leaves too little room. */
+        .gcal .calendar-entry {
+          container-type: size;
+          display: flex;
+          flex-flow: column wrap;
+          align-content: flex-start;
+          line-height: 1.2;
+        }
+        .gcal .calendar-heading,
+        .gcal .calendar-time,
+        .gcal .calendar-hint {
+          flex: none;
+          width: 100%;
+          padding-inline: 0.45em;
+        }
+        .gcal .calendar-heading {
+          padding-top: 0.25em;
+        }
+        .gcal .calendar-title {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 1;
+          overflow: hidden;
+          overflow-wrap: anywhere;
+        }
+        .gcal .calendar-time {
+          font-size: 0.93em;
+        }
+        .gcal .calendar-start {
+          display: none;
+        }
+        .gcal .calendar-hint {
+          font-size: 0.86em;
+          opacity: 0.85;
+        }
+        @container (height < 1.8em) {
+          .gcal .calendar-heading {
+            padding-top: 0;
+            height: 100%;
+            align-items: center;
+          }
+        }
+        @container (2.1em <= height < 2.6em) {
+          .gcal .calendar-heading {
+            padding-top: 0;
+            line-height: 1.05;
+          }
+          .gcal .calendar-time {
+            line-height: 1.05;
+          }
+        }
+        @container (width < 7em) {
+          .gcal .calendar-range {
+            display: none;
+          }
+          .gcal .calendar-start {
+            display: inline;
+          }
+        }
+        @container (width < 4.75em) {
+          .gcal .calendar-hint {
+            display: none;
+          }
+        }
+        @container (height >= 3.9em) {
+          .gcal .calendar-title {
+            -webkit-line-clamp: 2;
+          }
+        }
+        @container (height >= 5.1em) {
+          .gcal .calendar-title {
+            -webkit-line-clamp: 3;
+          }
+        }
+        @container (width < 2em) {
+          .gcal .calendar-session-pills .calendar-heading {
+            height: 100%;
+            padding: 3px 0;
+            justify-content: center;
+          }
+          .gcal .calendar-session-pills .calendar-title {
+            display: block;
+            flex: none;
+            writing-mode: vertical-rl;
+            max-height: 100%;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+          }
+          .gcal .calendar-session-pills p {
+            display: none;
+          }
+        }
+        @container (width < 2em) and (height < 3em) {
+          .gcal .calendar-session-pills .calendar-title {
+            display: none;
+          }
         }
         .gcal .rbc-day-slot .calendar-block-solid {
           border-inline-start-width: 3px;
@@ -565,26 +624,20 @@ export function CalendarGrid({
           border-style: solid;
         }
         .gcal .rbc-day-slot .calendar-pending {
+          padding: 2px 6px;
           border: 1px dashed var(--primary);
           pointer-events: none;
           cursor: default;
         }
         .gcal .rbc-event-content {
           height: 100%;
+          min-height: 0;
         }
         .gcal .rbc-event-label {
           display: none;
         }
-        .gcal .calendar-session-pills {
-          padding: 3px 0;
-          border-radius: 5px;
-        }
-        .gcal .calendar-session-full {
-          padding: 4px 6px;
-        }
         .gcal .calendar-deadline {
           padding: 2px 6px;
-          max-height: 22px;
           overflow: hidden;
           font-weight: 400;
         }
@@ -603,7 +656,7 @@ export function CalendarGrid({
           color: var(--foreground);
           border-radius: 8px;
           font-family: var(--font-geist-mono), monospace;
-          font-size: 11px;
+          font-size: 13px;
         }
         .gcal .rbc-month-row {
           border-top: 1px solid
@@ -666,16 +719,12 @@ export function CalendarGrid({
           outline: 2px solid var(--ring);
           border-radius: 8px;
         }
+        .gcal[data-view="week"] .rbc-time-view {
+          min-width: 800px;
+        }
         @media (max-width: 767px) {
-          .gcal .rbc-time-view,
           .gcal .rbc-month-view {
             min-width: 650px;
-          }
-          .gcal
-            .rbc-time-view:has(
-              .rbc-time-header-content > .rbc-row > .rbc-header:only-child
-            ) {
-            min-width: 0;
           }
         }
       `}</style>
