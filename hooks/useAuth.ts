@@ -19,17 +19,20 @@
  * @author BIT Focus Development Team
  * @since v0.19.0
  * @updated v0.24.4-beta - Background session refresh.
+ * @updated v0.26.1-beta - Proxy errors no longer sign out; an ended session offers Reconnect.
  */
 
 import { create } from "zustand";
+import { toast } from "sonner";
 import {
   pb,
   USERS_COLLECTION,
   SUPPORTED_PROVIDERS,
+  PROVIDER_LABELS,
   type AuthUser,
   type ProviderName,
 } from "@/lib/pocketbase";
-import { REFRESH_CHECK_MS, isRefreshDue } from "@/lib/auth-session";
+import { REFRESH_CHECK_MS, isRefreshDue, isSessionRejected } from "@/lib/auth-session";
 
 /** A provider the backend has configured and is ready to authenticate with. */
 export interface AvailableProvider {
@@ -111,22 +114,6 @@ function noteToken(): void {
   issuedAt = token ? Date.now() : 0;
 }
 
-/**
- * Whether a failed refresh means the session is genuinely gone.
- *
- * Only the server rejecting the token counts. Aborts, offline errors, and
- * server faults are transient: the cached session stays, because throwing away
- * a valid token over a blip is far worse than trusting it a little longer.
- *
- * @param error - Whatever `authRefresh` threw.
- */
-function isSessionRejected(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const { status, isAbort } = error as { status?: number; isAbort?: boolean };
-  if (isAbort) return false;
-  return status === 401 || status === 403 || status === 404;
-}
-
 /** Narrow an unknown throwable into a message worth showing a person. */
 function messageFor(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) {
@@ -137,6 +124,27 @@ function messageFor(error: unknown, fallback: string): string {
     return error.message;
   }
   return fallback;
+}
+
+/**
+ * Tell the person their session ended, with a one-click way back.
+ *
+ * Signing in again resumes sync where it stopped; local data never left.
+ *
+ * @param provider - Provider the account last signed in with, when known.
+ */
+function announceSessionEnded(provider: string | undefined): void {
+  const label = provider ? PROVIDER_LABELS[provider] ?? provider : null;
+  toast("Your account session ended. Sync is paused until you reconnect.", {
+    id: "auth-session-ended",
+    duration: Infinity,
+    action: provider
+      ? {
+          label: `Reconnect with ${label}`,
+          onClick: () => void useAuth.getState().signIn(provider),
+        }
+      : undefined,
+  });
 }
 
 /**
@@ -167,8 +175,10 @@ function refreshSession(set: (patch: Partial<AuthState>) => void): Promise<void>
       // flight: the answer is about a token that is no longer in use.
       if (pb.authStore.token !== token) return;
       if (isSessionRejected(error)) {
+        const provider = (pb.authStore.record as AuthUser | null)?.provider;
         pb.authStore.clear();
         set({ user: null });
+        announceSessionEnded(provider);
       }
       // Offline, aborted, or the server is unwell — keep the cached account.
     } finally {
@@ -292,6 +302,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       }
 
       set({ signingIn: false, pendingProvider: null });
+      toast.dismiss("auth-session-ended");
       return true;
     } catch (error) {
       set({

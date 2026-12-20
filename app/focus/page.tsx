@@ -15,6 +15,7 @@
  * - With no goal set, standard sweeps once per hour of the session.
  *
  * Session history and manual entry open from the timer stage.
+ * While focus is on the clock, a second tag can be added there to multitask.
  */
 
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,7 @@ import { TbDeviceMobileRotated, TbPictureInPicture } from "react-icons/tb";
 import TagBadge from "@/components/TagBadge";
 import { EditFocusSession } from "./EditFocusSection";
 import GraphDialog from "./Graph";
+import MultitaskRow from "./Multitask";
 import ManualSessionDialog from "./ManualSession";
 import PomodoroSettings from "@/components/PomodoroSettings";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
@@ -126,6 +128,7 @@ export default function Focus(): JSX.Element {
             <FocusBlockRow />
           </div>
           <FocusSessionActions sessions={focusSessions} />
+          <MultitaskRow />
           {showYouTube && (
             <div className="w-full max-w-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
               <YouTubePlayer onClose={() => setShowYouTube(false)} />

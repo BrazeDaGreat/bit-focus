@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   REFRESH_INTERVAL_MS,
   isRefreshDue,
+  isSessionRejected,
   tokenExpiresAt,
 } from "../lib/auth-session";
 
@@ -48,4 +49,20 @@ test("a short-lived token is renewed before it expires", () => {
 
 test("no token is never due", () => {
   assert.equal(isRefreshDue("", 0, Date.now()), false);
+});
+
+test("only a PocketBase 401 ends the session", () => {
+  const pocketbase401 = { status: 401, response: { status: 401, message: "The request requires valid record authorization token.", data: {} } };
+  assert.equal(isSessionRejected(pocketbase401), true);
+});
+
+test("proxy pages, aborts and transient failures keep the session", () => {
+  // Cloudflare challenge or firewall page: an HTML body, so no parsed JSON.
+  assert.equal(isSessionRejected({ status: 403, response: {} }), false);
+  assert.equal(isSessionRejected({ status: 401, response: {} }), false);
+  assert.equal(isSessionRejected({ status: 404, response: { status: 404 } }), false);
+  assert.equal(isSessionRejected({ status: 0, isAbort: true, response: {} }), false);
+  assert.equal(isSessionRejected({ status: 502, response: {} }), false);
+  assert.equal(isSessionRejected(new Error("offline")), false);
+  assert.equal(isSessionRejected(null), false);
 });

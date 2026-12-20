@@ -9,7 +9,7 @@
  * - Interactive bar charts with hover tooltips
  * - Multiple time period views (7 days, 30 days, 6 months)
  * - Navigation controls for historical data viewing
- * - Data table with sorted focus time by tags
+ * - Data table with sorted focus time by tags; select tags to filter the charts
  * - Color-coded visualization using saved tag colors
  * - Responsive design with scrollable content
  *
@@ -21,6 +21,7 @@
  * @fileoverview Focus session data visualization and analytics component
  * @author BIT Focus Development Team
  * @since v0.2.0-alpha
+ * @updated v0.26.1-beta - Select tags in the table to show only their data.
  */
 
 import React, { type JSX, type ReactElement, useState } from "react";
@@ -40,7 +41,7 @@ import {
 import dayjs from "dayjs";
 import isoWeek from "dayjs/plugin/isoWeek";
 import { FocusSession, useFocus } from "@/hooks/useFocus";
-import { formatTime, getTagColor } from "@/lib/utils";
+import { cn, formatTime, getTagColor } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FaChartBar, FaChartPie } from "react-icons/fa6";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
@@ -172,7 +173,6 @@ const processData = (
     groupedData[date].total += duration;
   });
 
-  console.log(groupedData);
   return Object.values(groupedData);
 };
 
@@ -234,6 +234,8 @@ const Graph: React.FC = (): JSX.Element => {
   const [offset, setOffset] = useState(0);
   const [productiveDaysOnly, setProductiveDaysOnly] = useState(false);
   const [chartType, setChartType] = useState<"bar" | "pie">("bar");
+  // Tags picked in the table. Empty means every tag is shown.
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [view, setView] = useState<
     "day" | "week" | "month" | "30days" | "yearly" | "12months" | "3years"
   >("day");
@@ -295,17 +297,31 @@ const Graph: React.FC = (): JSX.Element => {
     }
   }
   const tags = rawTags.sort((a, b) => tagTotals[b] - tagTotals[a]);
-  const pieData = tags.map((tag) => ({
+
+  // A selection only counts for tags this period has; when none of the
+  // picked tags appear here, everything shows rather than an empty chart.
+  const activeSelection = tags.filter((tag) => selectedTags.includes(tag));
+  const filtering = activeSelection.length > 0;
+  const visibleTags = filtering ? activeSelection : tags;
+  const toggleTag = (tag: string) =>
+    setSelectedTags((current) =>
+      current.includes(tag)
+        ? current.filter((t) => t !== tag)
+        : [...current, tag]
+    );
+
+  const pieData = visibleTags.map((tag) => ({
     name: tag,
     value: tagTotals[tag],
   }));
 
   // Calculate divisor for average
-  const totalTime = processedData.reduce((acc, entry) => acc + entry.total, 0);
-  
+  const totalTime = visibleTags.reduce((acc, tag) => acc + tagTotals[tag], 0);
+
   // Calculate accurate productive days count by checking actual days in the range
   const productiveDaysSet = new Set<string>();
-  focusSessions.forEach(({ startTime }) => {
+  focusSessions.forEach(({ tag, startTime }) => {
+    if (filtering && !activeSelection.includes(tag)) return;
     const sessionDate = dayjs(startTime);
     const key =
       unitForGenerate === "week"
@@ -431,7 +447,9 @@ const Graph: React.FC = (): JSX.Element => {
               cursor={{ fill: "transparent" }}
               content={({ payload, label }) => {
                 if (!payload || payload.length === 0) return null;
-                const total = payload[0].payload.total;
+                const total = filtering
+                  ? payload.reduce((acc, entry) => acc + Number(entry.value || 0), 0)
+                  : payload[0].payload.total;
                 return (
                   <div className="rounded border border-border bg-popover p-2 text-popover-foreground shadow">
                     <p className="font-bold">{label}</p>
@@ -449,7 +467,7 @@ const Graph: React.FC = (): JSX.Element => {
               }}
             />
             <Legend />
-            {tags.map((tag: string) => (
+            {visibleTags.map((tag: string) => (
               <Bar
                 key={String(tag)}
                 dataKey={tag}
@@ -568,8 +586,27 @@ const Graph: React.FC = (): JSX.Element => {
         </div>
       </div>
 
-      {/* Focus Time Data Table */}
+      {/* Focus Time Data Table — rows double as the chart's tag filter */}
       <div className="mt-6">
+        <div className="flex min-h-8 items-center justify-between gap-2 px-2 text-xs text-muted-foreground">
+          {filtering ? (
+            <>
+              <span aria-live="polite">
+                Showing {activeSelection.length} of {tags.length} tags
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => setSelectedTags([])}
+              >
+                Show all
+              </Button>
+            </>
+          ) : (
+            tags.length > 1 && <span>Select tags to show only them in the chart.</span>
+          )}
+        </div>
         <table className="w-full text-sm border-collapse">
           <thead>
             <tr className="border-b flex justify-between font-medium w-full px-2">
@@ -578,51 +615,53 @@ const Graph: React.FC = (): JSX.Element => {
             </tr>
           </thead>
           <tbody>
-            {/* Sort tags by total focus time and render rows */}
-            {[...tags]
-              .sort((a, b) => {
-                const totalA = processedData.reduce(
-                  (acc, entry) => acc + ((entry[a] as number) || 0),
-                  0
-                );
-                const totalB = processedData.reduce(
-                  (acc, entry) => acc + ((entry[b] as number) || 0),
-                  0
-                );
-                return totalB - totalA; // Sort descending
-              })
-              .map((tag) => {
-                const total = processedData.reduce(
-                  (acc, entry) => acc + ((entry[tag] as number) || 0),
-                  0
-                );
-                const color = getTagColor(savedTags, tag, 0.8)[0];
-                return (
-                  <tr key={tag} className="flex justify-between w-full px-2">
-                    <td
-                      className="py-1 w-1/2 text-left font-semibold"
-                      style={{ color }}
+            {tags.map((tag) => {
+              const color = getTagColor(savedTags, tag, 0.8)[0];
+              const selected = activeSelection.includes(tag);
+              const shown = !filtering || selected;
+              return (
+                <tr key={tag} className="flex w-full">
+                  <td colSpan={2} className="w-full p-0">
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      title={selected ? `Hide ${tag} from the chart` : `Show ${tag} in the chart`}
+                      onClick={() => toggleTag(tag)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 rounded-md px-2 py-1 font-semibold transition-[opacity,background-color] hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        !shown && "opacity-40 hover:opacity-80"
+                      )}
+                      style={{
+                        color,
+                        backgroundColor: selected ? `color-mix(in srgb, ${color} 14%, transparent)` : undefined,
+                      }}
                     >
-                      {tag}
-                    </td>
-                    <td
-                      className="py-1 w-1/2 text-right font-semibold"
-                      style={{ color }}
-                    >
-                      {formatTime(total, 0, 1)}
-                    </td>
-                  </tr>
-                );
-              })}
+                      <span className="flex min-w-0 items-center gap-2 text-left">
+                        <span
+                          aria-hidden="true"
+                          className="size-2 shrink-0 rounded-full transition-colors"
+                          style={{
+                            backgroundColor: shown ? color : "transparent",
+                            boxShadow: `inset 0 0 0 1.5px ${color}`,
+                          }}
+                        />
+                        <span className="truncate">{tag}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatTime(tagTotals[tag], 0, 1)}
+                      </span>
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
             {/* Total Row */}
             <tr className="border-t font-semibold flex justify-between w-full px-2">
-              <td className="py-2 w-1/2 text-left">Total</td>
+              <td className="py-2 w-1/2 text-left">
+                {filtering ? "Selected total" : "Total"}
+              </td>
               <td className="py-2 w-1/2 text-right">
-                {formatTime(
-                  processedData.reduce((acc, entry) => acc + entry.total, 0),
-                  0,
-                  1
-                )}
+                {formatTime(totalTime, 0, 1)}
               </td>
             </tr>
             {/* Average Row */}
