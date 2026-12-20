@@ -11,6 +11,7 @@
  * @fileoverview Token expiry decoding and refresh scheduling rules.
  * @author BIT Focus Development Team
  * @since v0.24.4-beta
+ * @updated v0.26.1-beta - Only PocketBase itself can end a session.
  */
 
 /**
@@ -64,4 +65,28 @@ export function isRefreshDue(token: string, issuedAt: number, now: number): bool
   // Renew within the last fifth of the remaining window, measured from issue.
   const margin = Math.min(REFRESH_INTERVAL_MS, (expiresAt - issuedAt) / 5);
   return expiresAt - now <= margin;
+}
+
+/**
+ * Whether a failed refresh means the session is genuinely gone.
+ *
+ * Only PocketBase answering 401 counts. The backend sits behind Cloudflare,
+ * whose challenge, firewall and gateway pages arrive as 403, 404 or 5xx
+ * without PocketBase's JSON body; treating those as a dead session signed
+ * people out of perfectly valid accounts. Aborts, offline errors and server
+ * faults are transient too: throwing away a valid token over a blip is far
+ * worse than trusting it a little longer.
+ *
+ * @param error - Whatever `authRefresh` threw.
+ */
+export function isSessionRejected(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { status, isAbort, response } = error as {
+    status?: number;
+    isAbort?: boolean;
+    response?: { status?: unknown } | null;
+  };
+  if (isAbort || status !== 401) return false;
+  // PocketBase echoes the status in its JSON error body; a proxy page does not.
+  return response?.status === 401;
 }

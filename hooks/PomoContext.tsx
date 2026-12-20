@@ -26,6 +26,7 @@
  * @author BIT Focus Development Team
  * @since v0.1.0-alpha
  * @updated v0.23.0-beta
+ * @updated v0.26.1-beta - A multitask tag also logs the session under a second tag.
  */
 
 "use client";
@@ -51,6 +52,7 @@ import { useRewards } from "@/hooks/useRewards";
 import { usePreferences } from "@/hooks/usePreferences";
 import { usePomodoroLog } from "@/hooks/usePomodoroLog";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
+import { multitaskSegments, useMultitask } from "@/hooks/useMultitask";
 import { playNotificationSound } from "@/lib/sound";
 import { showSystemNotification } from "@/lib/notify";
 import {
@@ -303,6 +305,10 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
    * record per stretch, so the calendar shows when you actually focused.
    * Only time the clock was running counts — toast, points and records agree.
    *
+   * A multitask tag on the session is logged as a second session covering the
+   * time since it was added. It earns no gems — the time is rewarded once,
+   * under the main tag — and it ends with this session either way.
+   *
    * @param s - Timer state at the end of the session.
    * @param endTime - When the session ended (ms).
    * @param kind - Wording for the completion toast.
@@ -320,6 +326,8 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const env = { ...envRef.current };
       const segments = sessionSegments(s, endTime);
       const seconds = segmentsSeconds(segments);
+      const multitask = useMultitask.getState().multitask;
+      useMultitask.getState().clearMultitask();
 
       if (seconds < 60) {
         toast("You need to focus for at least 1 minute.", {
@@ -328,8 +336,9 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
         return 0;
       }
 
+      const tag = s.task?.tag || env.tag || "Focus";
       const completion: PendingCompletion = createCompletion({
-        tag: s.task?.tag || env.tag || "Focus",
+        tag,
         segments,
         seconds,
         taskUid: s.task?.uid,
@@ -364,6 +373,25 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
           sendMessage(message, env.webhook).then((s) => console.log("Submitted", s));
         }
       });
+
+      if (multitask && multitask.tag !== tag) {
+        const extraSegments = multitaskSegments(segments, multitask.since);
+        const extraSeconds = segmentsSeconds(extraSegments);
+        if (extraSeconds >= 60) {
+          const extra: PendingCompletion = {
+            ...createCompletion({ tag: multitask.tag, segments: extraSegments, seconds: extraSeconds, createdAt: endTime }),
+            points: 0,
+          };
+          void getQueue().submit(extra).then((outcome) => {
+            if (outcome === "failed") reportSaveFailure();
+            else if (outcome === "saved") {
+              toast(`Multitask saved: ${formatTime(extraSeconds / 60, 0, 1)} minutes under #${multitask.tag}.`, {
+                icon: <IoIosTimer />,
+              });
+            }
+          });
+        }
+      }
       return seconds;
     },
     [getQueue, reportSaveFailure]
@@ -425,6 +453,9 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const now = Date.now();
       segments.push({ start: now - elapsedSeconds * 1000, end: now });
     }
+
+    // A multitask tag belongs to a session; with none on the clock it is stale.
+    if (elapsedSeconds === 0 && !resume) useMultitask.getState().clearMultitask();
 
     send({
       type: "RESTORE_STATE",
@@ -567,6 +598,9 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      // A skipped focus block is not saved; its multitask tag goes with it.
+      if (wasFocus) useMultitask.getState().clearMultitask();
+
       const autoStart = wasFocus ? prefs.autoStartBreaks : prefs.autoStartFocus;
       send({
         type: "ADVANCE_PHASE",
@@ -676,6 +710,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
         finishSession(s, now, s.mode === "pomodoro" ? "Pomodoro session" : "Focus session", false);
       }
       useTag.getState().setTag(task.tag);
+      useMultitask.getState().clearMultitask();
       send({ type: "RESET" });
       send({ type: "START", payload: { startTime: now, now, task } });
       announce(`Started focusing on ${task.title}.`);
@@ -689,6 +724,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
         finishSession(s, now, s.mode === "pomodoro" ? "Pomodoro session" : "Focus session", false);
       }
       useTag.getState().setTag(tag);
+      useMultitask.getState().clearMultitask();
       send({ type: "RESET" });
       if (!sameMode) send({ type: "SET_MODE", payload: { mode: mode!, startAt: null } });
       send({ type: "START", payload: { startTime: now, now, task } });
@@ -747,6 +783,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       } else {
         announce("Timer reset.");
       }
+      useMultitask.getState().clearMultitask();
       send({ type: "RESET" });
     },
     /**
@@ -766,6 +803,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
           false
         );
       }
+      useMultitask.getState().clearMultitask();
       send({ type: "SET_MODE", payload: { mode, startAt: s.isRunning ? now : null } });
     },
     setPomodoroSettings: (settings: PomodoroSettings) => {

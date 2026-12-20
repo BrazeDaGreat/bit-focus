@@ -52,6 +52,8 @@ const DEVICE_LOCAL_KEYS: readonly string[] = [
   "pomoSegments",
   "pomoSegmentStart",
   "pomoTask",
+  // A second tag riding along with the running session.
+  "pomoMultitask",
   // The planned timeblock the running timer was started from.
   "pomoBlock",
   // Finished sessions this device has not confirmed saved. Replaying one on

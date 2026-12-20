@@ -68,7 +68,7 @@ const PROTECTED_LOCAL_KEYS: readonly string[] = [
 /** True when a localStorage key belongs to the device rather than the backup. */
 export function isProtectedLocalKey(key: string): boolean {
   return key.startsWith("bitfocus.sync.") || key.startsWith("bitfocus.notes.") ||
-    key === "bitfocus.lastAutoBackup" || key === LAST_COMPLETE_BACKUP_KEY || key === LAST_COMPLETE_BACKUP_SOURCE_KEY || key === "pomoTask" || key === COMPLETION_JOURNAL_KEY || PROTECTED_LOCAL_KEYS.includes(key);
+    key === "bitfocus.lastAutoBackup" || key === LAST_COMPLETE_BACKUP_KEY || key === LAST_COMPLETE_BACKUP_SOURCE_KEY || key === "pomoTask" || key === "pomoMultitask" || key === COMPLETION_JOURNAL_KEY || PROTECTED_LOCAL_KEYS.includes(key);
 }
 
 /**

@@ -3,6 +3,12 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
+## \`v0.26.1-beta\` (2026-12-20) — Multitask & Tag Filters
+- Added: Select tags in Focus history (Details) to show only their time in the bar and pie charts. Select more than one to compare them, and select a tag again to remove it. When no tag is selected, or Show all is pressed, every tag is shown again. Total and Daily average follow the selection.
+- Added: Multitask on the Focus page. While focus is on the clock, choose Multitask under the session actions and pick a second tag. When the session ends, the time from that moment is saved under both tags, as two sessions. The second tag earns no extra gems and is removed when the session finishes, resets or is replaced. Select the second tag to change it, or × to stop multitasking.
+- Fixed: Connected Discord and GitHub accounts no longer sign out when the server's network edge briefly blocks or fails a session renewal. Only the account server itself can end a session now.
+- Improved: If a session does end, a message says so and offers Reconnect with the same provider. Sync picks up where it stopped, and nothing on this device is removed.
+
 ## \`v0.26.0-beta\` (2026-12-12) — Calendar & Focus
 - Added: Plan a time block without a tag, or choose No tag to clear one.
 - Added: Choose Create manual focus session on a planned block to review its date, time, duration and tag before logging it. Repeating blocks use the day you clicked. The plan stays in place, and the session keeps any linked task and project.
