@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function seed(page: Page, withHistory = false) {
+async function seed(page: Page, focus?: "history" | "short") {
   await page.goto("/calendar");
   await expect(page.getByRole("button", { name: "Begin setup" })).toBeVisible({ timeout: 30000 });
-  await page.evaluate(async (withHistory) => {
+  await page.evaluate(async (focus) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("BitFocusDB");
       request.onsuccess = () => resolve(request.result);
@@ -19,7 +19,13 @@ async function seed(page: Page, withHistory = false) {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     yesterday.setHours(10, 0, 0, 0);
-    if (withHistory) {
+    if (focus === "short") {
+      for (const minute of [57, 24, 11, 0]) {
+        const startTime = new Date(2026, 9, 26, 10, minute);
+        tx.objectStore("focus").add({ tag: "Luminate", startTime, endTime: new Date(+startTime + 3 * 60000) });
+      }
+    }
+    if (focus === "history") {
       const addFocus = (tag: string, minutes: number, daysAgo: number) => {
         const startTime = new Date(yesterday);
         startTime.setDate(startTime.getDate() - daysAgo + 1);
@@ -38,8 +44,45 @@ async function seed(page: Page, withHistory = false) {
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-  }, withHistory);
+  }, focus);
 }
+
+test("short focus sessions share a block but keep their own times and edits", async ({ page }) => {
+  await seed(page, "short");
+  for (const view of ["week", "day"]) {
+    await page.goto(`/calendar?view=${view}&date=2026-10-26`);
+    const block = page.locator(".calendar-session");
+    await expect(block).toHaveCount(1);
+    await expect(block.locator(".calendar-time")).toHaveText("10:00 AM");
+    await expect(block.locator(".calendar-end")).toHaveText("11:00 AM");
+    await expect(page.getByLabel("Focus review")).toContainText("12m");
+  }
+  await page.locator(".calendar-session").click();
+  await page.getByRole("menuitem", { name: /10:11–10:14 AM/ }).click();
+  await expect(page.locator("#edit-startMinute")).toHaveValue("11");
+  await expect(page.locator("#edit-minutes")).toHaveValue("3");
+});
+
+test("narrow week blocks show both times on separate lines when tall enough", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seed(page, "short");
+  await page.goto("/calendar?view=week&date=2026-10-26");
+  for (const [selector, from, to] of [
+    ['[data-occurrence-key="series:2026-10-26"]', "1:15 PM", "2:30 PM"],
+    [".calendar-session .calendar-entry", "10:00 AM", "11:00 AM"],
+  ]) {
+    const block = page.locator(selector);
+    await expect(block.locator(".calendar-time")).toHaveText(from);
+    await expect(block.locator(".calendar-end")).toHaveText(to);
+    const bounds = (await block.boundingBox())!;
+    const start = (await block.locator(".calendar-time").boundingBox())!;
+    const end = (await block.locator(".calendar-end").boundingBox())!;
+    expect(end.y).toBeGreaterThan(start.y);
+    expect(end.x + end.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    expect(end.y + end.height).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
+    expect(await block.locator(".calendar-end").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
 
 test("plan an untagged overnight block with the custom calendar", async ({ page }) => {
   await seed(page);
@@ -152,7 +195,7 @@ test("remove a block tag and log untagged time on mobile", async ({ page }) => {
 });
 
 test("review focus shares and manage saved tags on desktop and mobile", async ({ page }) => {
-  await seed(page, true);
+  await seed(page, "history");
   await page.goto("/");
   const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Where the time went" }) });
   await expect(panel.getByText("1h", { exact: true })).toBeVisible();
@@ -211,7 +254,7 @@ test("birth date allows a year jump, save and clearing without submitting", asyn
 });
 
 test("daily focus and weekly review keep independent time windows", async ({ page }) => {
-  await seed(page, true);
+  await seed(page, "history");
   await page.goto("/");
   const card = (name: string) => page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) });
   const daily = card("Daily focus");
@@ -236,7 +279,7 @@ test("daily focus and weekly review keep independent time windows", async ({ pag
 
 test("Consistency selects a day, navigates years and opens the local Calendar date", async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 12, 12));
-  await seed(page, true);
+  await seed(page, "history");
   await page.goto("/");
   const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Consistency", exact: true }) });
   const day = (date: string) => panel.locator(`[data-day="${date}"]`);

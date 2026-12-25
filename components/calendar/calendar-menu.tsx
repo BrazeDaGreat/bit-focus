@@ -10,7 +10,7 @@ import { useProjects } from "@/hooks/useProjects";
 import type { FocusSession } from "@/hooks/useFocus";
 import type { TimeBlock, TimeblockTemplate } from "@/lib/db";
 import type { Task } from "@/lib/tasks";
-import { dayKey, expandTimeblocks, templateFromDay, type TimeblockOccurrence } from "@/lib/timeblocks";
+import { dayKey, expandTimeblocks, formatTimeRange, templateFromDay, type TimeblockOccurrence } from "@/lib/timeblocks";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { AnchoredPanel } from "./anchored-panel";
 import { editCalendarOccurrence } from "./occurrence-actions";
@@ -196,8 +196,15 @@ export function CalendarMenu(props: CalendarMenuProps) {
               </Sub> : <Item destructive onSelect={() => deleteBlock("this")}>Delete</Item>}
               <Separator />
             </>}
-            {target.kind === "session" && target.event.session && <>
-              <Item onSelect={() => props.onSession(target.event.session!)}>Edit session…</Item>
+            {target.kind === "session" && target.event.sessions && <>
+              {target.event.sessions.length > 1 && (
+                <Menu.Label className="px-3 py-2 text-xs text-muted-foreground">Edit a session</Menu.Label>
+              )}
+              {target.event.sessions.map((session, _, sessions) => (
+                <Item key={session.uid || session.id} onSelect={() => props.onSession(session)}>
+                  {sessions.length === 1 ? "Edit session…" : formatTimeRange(session.startTime, session.endTime)}
+                </Item>
+              ))}
               <Separator />
             </>}
             {target.kind === "deadline" && <>

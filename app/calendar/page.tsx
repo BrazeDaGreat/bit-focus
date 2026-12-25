@@ -55,6 +55,7 @@ import {
   QUIET,
   type CalendarDisplay,
   type ContextTarget,
+  groupCalendarSessions,
   movePeriod,
   periodRange,
   renderRange,
@@ -272,6 +273,15 @@ function CalendarWorkspace() {
       .sort((a, b) => a.localeCompare(b))
       .map((tag) => ({ tag, color: getTagColor(savedTags, tag)[0] }));
   }, [savedTags, timeblocks, focusSessions, openTasks]);
+  const visibleSessions = useMemo(() => {
+    if (!filters.sessions) return [];
+    return focusSessions.filter(
+      (session) =>
+        new Date(session.startTime) < visibleRange.end &&
+        new Date(session.endTime) > visibleRange.start &&
+        !filters.hiddenTags.includes(session.tag),
+    );
+  }, [filters.sessions, filters.hiddenTags, focusSessions, visibleRange]);
   const events = useMemo(() => {
     const result: CalendarEvent[] = [];
     const visible = (tag: string) => !filters.hiddenTags.includes(tag);
@@ -295,29 +305,22 @@ function CalendarWorkspace() {
           occurrence,
         });
       }
-    if (filters.sessions)
-      for (const session of focusSessions) {
-        const start = new Date(session.startTime),
-          end = new Date(session.endTime);
-        if (
-          start >= visibleRange.end ||
-          end <= visibleRange.start ||
-          !visible(session.tag)
-        )
-          continue;
+    if (view !== "month")
+      for (const sessions of groupCalendarSessions(visibleSessions)) {
+        const session = sessions[0];
         const [color, whiteText] = getTagColor(savedTags, session.tag);
         result.push({
           id: `session:${session.uid || session.id}`,
           title:
             tasks.find((task) => task.uid === session.taskUid)?.title ||
             session.tag || "Untagged",
-          start,
-          end,
+          start: new Date(session.startTime),
+          end: new Date(sessions.at(-1)!.endTime),
           tag: session.tag,
           color,
           whiteText,
           kind: "session",
-          session,
+          sessions,
         });
       }
     if (filters.deadlines)
@@ -349,7 +352,8 @@ function CalendarWorkspace() {
   }, [
     editor,
     occurrences,
-    focusSessions,
+    view,
+    visibleSessions,
     openTasks,
     tasks,
     savedTags,
@@ -589,7 +593,7 @@ function CalendarWorkspace() {
         </aside>
         {view === "month" ? <MonthOverview
           month={date}
-          sessions={events.flatMap((event) => event.session ? [event.session] : [])}
+          sessions={visibleSessions}
           occurrences={events.flatMap((event) => event.occurrence ? [event.occurrence] : [])}
           deadlines={events.filter((event) => event.kind === "deadline")}
           tagColor={(tag) => getTagColor(savedTags, tag)[0]}
@@ -614,11 +618,15 @@ function CalendarWorkspace() {
           onSelect={(event, details) => {
             if (ignoreSelectionGesture.current || editor || pendingMove || templatePanelOpen) return;
             if (event.kind === "deadline") openTask(event.taskUid || "");
-            else if (event.occurrence) {
-              const element = (details.target as HTMLElement | null)?.closest(".rbc-event");
+            else if (event.sessions?.length === 1) setSelectedSession(event.sessions[0]);
+            else if (event.occurrence || event.sessions) {
+              const element = (details.target as HTMLElement | null)?.closest<HTMLElement>(".rbc-event");
               const bounds = (element || details.currentTarget)?.getBoundingClientRect();
-              editEvent(event, bounds ? { x: bounds.left, y: bounds.top } : { ...pointer.current }, bounds);
-            } else if (event.session) setSelectedSession(event.session);
+              const point = bounds ? { x: bounds.left, y: bounds.top } : { ...pointer.current };
+              if (event.sessions) {
+                setMenu({ target: { kind: "session", event }, point, returnFocus: element });
+              } else editEvent(event, point, bounds);
+            }
           }}
           onOutsideDrop={({ start, allDay }) => {
             const task = draggedTaskRef.current;

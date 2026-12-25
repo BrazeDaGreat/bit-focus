@@ -8,6 +8,8 @@ const CHANGELOG = `
 - Added: Multitask on the Focus page. While focus is on the clock, choose Multitask under the session actions and pick a second tag. When the session ends, the time from that moment is saved under both tags, as two sessions. The second tag earns no extra gems and is removed when the session finishes, resets or is replaced. Select the second tag to change it, or × to stop multitasking.
 - Fixed: Connected Discord and GitHub accounts no longer sign out when the server's network edge briefly blocks or fails a session renewal. Only the account server itself can end a session now.
 - Improved: If a session does end, a message says so and offers Reconnect with the same provider. Sync picks up where it stopped, and nothing on this device is removed.
+- Fixed: Calendar’s Day and Week views again group consecutive focus sessions with the same tag and task when the gaps are 30 minutes or less. Select the block to edit an individual session. Focus totals exclude the gaps.
+- Improved: Calendar blocks show start and end times with AM/PM when there’s room. Narrow blocks put the end time on a second line.
 
 ## \`v0.26.0-beta\` (2026-12-12) — Calendar & Focus
 - Added: Plan a time block without a tag, or choose No tag to clear one.

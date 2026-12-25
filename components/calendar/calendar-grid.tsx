@@ -121,11 +121,10 @@ function CalendarEventContent({
           />
         )}
       </div>
-      <p className="calendar-time truncate tabular-nums">
-        <span className="calendar-range">
-          {formatTimeRange(event.start, event.end)}
-        </span>
-        <span className="calendar-start">{format(event.start, "h:mm")}</span>
+      <p className="calendar-range tabular-nums">
+        <span className="calendar-time">{format(event.start, "h:mm a")}</span>
+        <span className="calendar-separator"> – </span>
+        <span className="calendar-end">{format(event.end, "h:mm a")}</span>
       </p>
       {hint && (
         <p className="calendar-hint truncate tabular-nums">{hint.label}</p>
@@ -527,7 +526,7 @@ export function CalendarGrid({
           line-height: 1.2;
         }
         .gcal .calendar-heading,
-        .gcal .calendar-time,
+        .gcal .calendar-range,
         .gcal .calendar-hint {
           flex: none;
           width: 100%;
@@ -543,11 +542,9 @@ export function CalendarGrid({
           overflow: hidden;
           overflow-wrap: anywhere;
         }
-        .gcal .calendar-time {
+        .gcal .calendar-range {
           font-size: 0.93em;
-        }
-        .gcal .calendar-start {
-          display: none;
+          white-space: nowrap;
         }
         .gcal .calendar-hint {
           font-size: 0.86em;
@@ -565,16 +562,25 @@ export function CalendarGrid({
             padding-top: 0;
             line-height: 1.05;
           }
-          .gcal .calendar-time {
+          .gcal .calendar-range {
             line-height: 1.05;
           }
         }
-        @container (width < 7em) {
+        /* In narrow columns let each time use a whole line if it fits. */
+        @container (width < 10.5em) {
           .gcal .calendar-range {
+            display: contents;
+          }
+          .gcal .calendar-separator {
             display: none;
           }
-          .gcal .calendar-start {
-            display: inline;
+          .gcal .calendar-time,
+          .gcal .calendar-end {
+            flex: none;
+            width: 100%;
+            padding-inline: 0.45em;
+            overflow: hidden;
+            text-overflow: ellipsis;
           }
         }
         @container (width < 4.75em) {
