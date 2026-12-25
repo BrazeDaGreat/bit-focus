@@ -5,6 +5,7 @@ import {
   endOfMonth,
   endOfWeek,
   format,
+  isSameDay,
   startOfDay,
   startOfMonth,
   startOfWeek,
@@ -38,7 +39,7 @@ export interface CalendarEvent {
   /** "pending" is the outline of a selection while its editor is open. */
   kind: "block" | "session" | "deadline" | "pending";
   occurrence?: TimeblockOccurrence;
-  session?: FocusSession;
+  sessions?: FocusSession[];
   taskUid?: string;
   allDay?: boolean;
 }
@@ -141,6 +142,36 @@ export function durationLabel(minutes: number) {
   return rounded >= 60
     ? `${Math.floor(rounded / 60)}h${rounded % 60 ? ` ${rounded % 60}m` : ""}`
     : `${rounded}m`;
+}
+
+const SESSION_GAP_MS = 30 * 60_000;
+
+/** Keep the original sessions for editing. Only the grid spans the gaps. */
+export function groupCalendarSessions(sessions: readonly FocusSession[]) {
+  const sorted = [...sessions].sort(
+    (a, b) => +new Date(a.startTime) - +new Date(b.startTime),
+  );
+  const groups: FocusSession[][] = [];
+  for (const session of sorted) {
+    const group = groups.at(-1);
+    const previous = group?.at(-1);
+    if (
+      group && previous &&
+      previous.tag === session.tag &&
+      previous.taskUid === session.taskUid
+    ) {
+      const gap = +new Date(session.startTime) - +new Date(previous.endTime);
+      if (
+        gap >= 0 && gap <= SESSION_GAP_MS &&
+        isSameDay(previous.startTime, session.endTime)
+      ) {
+        group.push(session);
+        continue;
+      }
+    }
+    groups.push([session]);
+  }
+  return groups;
 }
 
 // Full sessions and plans share non-overlapping columns for both block styles.
