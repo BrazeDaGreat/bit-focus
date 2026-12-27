@@ -260,9 +260,8 @@ test("daily focus and weekly review keep independent time windows", async ({ pag
   const daily = card("Daily focus");
   const tags = card("Where the time went");
   const weekly = card("Week in review");
-  await expect(daily.getByRole("combobox")).toHaveText("Last 30 days");
-  await expect(daily.getByText("10m", { exact: true })).toBeVisible();
-  await expect(daily.getByText("Days focused").locator("..")).toContainText("5 / 30");
+  await expect(daily.getByRole("combobox")).toHaveText("Last 4 weeks");
+  await expect(daily.getByText("9m", { exact: true })).toBeVisible();  await expect(daily.getByText("Days focused").locator("..")).toContainText("4 / 28");
   await expect(daily.locator(".recharts-surface").first()).toBeVisible();
   await daily.getByRole("combobox").click();
   await page.getByRole("option", { name: "Last 2 weeks" }).click();

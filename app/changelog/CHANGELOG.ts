@@ -8,6 +8,7 @@ const CHANGELOG = `
 - Improved: Review task deadlines with a themed calendar and a time picker with separate hour, minute and AM/PM controls.
 - Improved: AI settings and the chat model selector show readable model names. Choose a default model in AI settings before using AI features; the app no longer picks one automatically.
 - Improved: Task filters, repeat settings, AI answer destinations and calendar month and year menus use themed controls. Calendar block times can be entered as 24-hour times, and custom colors can be adjusted by hex or RGB.
+- Improved: Best hours in Week in review has its own range menu. It, Daily focus and Where the time went now offer the same ranges: 7 days, 2, 3, 4 or 8 weeks, 3 months and 6 months. Daily focus starts at 4 weeks instead of 30 days.
 
 ## \`v0.26.1-beta\` (2026-12-20) — Multitask & Tag Filters
 - Added: Select tags in Focus history (Details) to show only their time in the bar and pie charts. Select more than one to compare them, and select a tag again to remove it. When no tag is selected, or Show all is pressed, every tag is shown again. Total and Daily average follow the selection.

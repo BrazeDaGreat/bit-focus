@@ -435,9 +435,6 @@ function SupportStat({
 // ── Week in review ────────────────────────────────────────────────────────────
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** Days of history behind the best-hours grid: four of each weekday. */
-const HOURS_WINDOW_DAYS = 28;
-
 /** "9am", "12pm", "5pm" */
 function hourLabel(hour: number): string {
   const h = hour % 24;
@@ -471,13 +468,16 @@ function WeekReviewPanel(): JSX.Element {
   const { savedTags } = useTag();
   const pomodoroEntries = usePomodoroLog((s) => s.entries);
   const [hoursTag, setHoursTag] = useState("all");
+  const [hoursDays, setHoursDays] = useState(28);
 
   const hours = useMemo(() => {
     const now = dayjs();
-    const hoursStart = now.startOf("day").subtract(HOURS_WINDOW_DAYS - 1, "day");
+    const hoursStart = now.startOf("day").subtract(hoursDays - 1, "day");
     const hourGrid = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
     const tags = new Set(savedTags.map((tag) => tag.t.trim()).filter(Boolean));
-    let hasUntagged = false;
+    // The chosen filter stays listed even when the range holds no sessions for it.
+    if (hoursTag.startsWith("tag:")) tags.add(hoursTag.slice(4));
+    let hasUntagged = hoursTag === "untagged";
 
     for (const session of focusSessions) {
       if (dayjs(session.startTime).isBefore(hoursStart) || dayjs(session.startTime).isAfter(now)) continue;
@@ -509,7 +509,7 @@ function WeekReviewPanel(): JSX.Element {
       tags: [...tags].sort((a, b) => a.localeCompare(b)),
       hasUntagged,
     };
-  }, [focusSessions, hoursTag, savedTags]);
+  }, [focusSessions, hoursTag, hoursDays, savedTags]);
 
   const review = useMemo(() => {
     const now = dayjs();
@@ -671,13 +671,17 @@ function WeekReviewPanel(): JSX.Element {
             {/* Best focus hours */}
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="flex flex-wrap items-baseline gap-x-2 text-xs font-medium">
-                  Best hours
-                  <span className="font-mono tabular-nums">
-                    {hours.bestHour >= 0 ? `${hourLabel(hours.bestHour)}–${hourLabel(hours.bestHour + 2)}` : "—"}
+                <div className="flex flex-wrap items-center gap-x-3 text-xs font-medium">
+                  <p className="flex items-baseline gap-x-2">
+                    Best hours
+                    <span className="font-mono tabular-nums">
+                      {hours.bestHour >= 0 ? `${hourLabel(hours.bestHour)}–${hourLabel(hours.bestHour + 2)}` : "—"}
+                    </span>
+                  </p>
+                  <span className="font-normal text-muted-foreground">
+                    <ReviewRange label="Best hours" days={hoursDays} onChange={setHoursDays} />
                   </span>
-                  <span className="text-[11px] font-normal text-muted-foreground">Last {HOURS_WINDOW_DAYS} days</span>
-                </p>
+                </div>
                 <Select value={hoursTag} onValueChange={setHoursTag}>
                   <SelectTrigger size="sm" aria-label="Filter best hours by tag" className="max-w-44 text-xs">
                     <SelectValue />
@@ -703,7 +707,7 @@ function WeekReviewPanel(): JSX.Element {
                         <span
                           key={hour}
                           className="aspect-square rounded-[3px]"
-                          title={`${WEEKDAY_LABELS[weekday]} ${hourLabel(hour)}: ${Math.round(minutes)}m over ${HOURS_WINDOW_DAYS} days`}
+                          title={`${WEEKDAY_LABELS[weekday]} ${hourLabel(hour)}: ${Math.round(minutes)}m over ${hoursDays} days`}
                           style={{
                             backgroundColor:
                               minutes > 0
@@ -799,17 +803,19 @@ function DuePanel(): JSX.Element {
 
 // ── Trend panel ───────────────────────────────────────────────────────────────
 
-const REVIEW_DAYS = [7, 14, 21, 28, 56];
+/** Whole weeks, so every weekday is counted equally. 91 and 182 are 3 and 6 months. */
+const REVIEW_DAYS = [7, 14, 21, 28, 56, 91, 182];
 
 function rangeLabel(days: number) {
-  return days === 7 || days === 30 ? `Last ${days} days` : `Last ${days / 7} weeks`;
+  if (days === 7) return "Last 7 days";
+  if (days >= 91) return `Last ${Math.round(days / 30.4)} months`;
+  return `Last ${days / 7} weeks`;
 }
 
-function ReviewRange({ label, days, onChange, options = REVIEW_DAYS }: {
+function ReviewRange({ label, days, onChange }: {
   label: string;
   days: number;
   onChange: (days: number) => void;
-  options?: number[];
 }) {
   return (
     <Select value={String(days)} onValueChange={(value) => onChange(Number(value))}>
@@ -818,7 +824,7 @@ function ReviewRange({ label, days, onChange, options = REVIEW_DAYS }: {
         <SelectValue />
       </SelectTrigger>
       <SelectContent align="start" className="rounded-xl shadow-xs">
-        {options.map((count) => (
+        {REVIEW_DAYS.map((count) => (
           <SelectItem key={count} value={String(count)} className="min-h-9 rounded-lg">
             {rangeLabel(count)}
           </SelectItem>
@@ -830,7 +836,7 @@ function ReviewRange({ label, days, onChange, options = REVIEW_DAYS }: {
 
 function TrendPanel(): JSX.Element {
   const { focusSessions, loadingFocusSessions } = useFocus();
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(28);
   const { data, average, best, active } = useMemo(() => {
     const now = dayjs();
     const start = now.subtract(days - 1, "day").startOf("day");
@@ -860,7 +866,7 @@ function TrendPanel(): JSX.Element {
   return (
     <Panel
       title="Daily focus"
-      action={<ReviewRange label="Daily focus" days={days} onChange={setDays} options={[7, 14, 21, 28, 30, 56]} />}
+      action={<ReviewRange label="Daily focus" days={days} onChange={setDays} />}
       className="min-w-0"
     >
       {loadingFocusSessions ? (
