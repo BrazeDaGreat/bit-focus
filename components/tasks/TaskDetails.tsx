@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { addDays, format } from "date-fns";
 import { Play, X, Trash2, RotateCcw, Check, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
-import { TaskNotesEditor } from "./TaskNotesEditor";
 import { TaskSubtasks } from "./TaskSubtasks";
 import { TaskRepeatPicker } from "./TaskRepeatPicker";
 import { TaskTimeLog } from "./TaskTimeLog";
 import { useTaskAttachments } from "@/hooks/useAttachments";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import LoadError from "@/components/LoadError";
+import { taskSaveFailed } from "./task-save-failed";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useTag } from "@/hooks/useTag";
@@ -31,6 +34,20 @@ import {
 
 const priorities = ["None", "Low", "Medium", "High"];
 
+/** The notes editor carries the rich-text library, so it loads on its own. */
+const loadNotesEditor = () => import("./TaskNotesEditor");
+export const preloadTaskNotes = () => void loadNotesEditor().catch(() => {});
+const TaskNotesEditor = dynamic(() => loadNotesEditor().then((m) => m.TaskNotesEditor), {
+  ssr: false,
+  loading: () => (
+    <div className="space-y-2">
+      <Skeleton className="h-4 w-12" />
+      <Skeleton className="h-38 w-full rounded-xl" />
+      <Skeleton className="h-8 w-24 rounded-lg" />
+    </div>
+  ),
+});
+
 export function TaskDetails({
   task,
   onClose,
@@ -42,13 +59,17 @@ export function TaskDetails({
   onFocus: (task: Task) => void;
   onOpenTask?: (task: Task) => void;
 }) {
-  const { tasks, updateTask, toggleStar, removeForever } = useTasks();
+  const tasks = useTasks((s) => s.tasks);
+  const updateTask = useTasks((s) => s.updateTask);
+  const removeForever = useTasks((s) => s.removeForever);
   const attachments = useTaskAttachments(task.uid);
   const parent = task.parentId != null ? tasks.find((row) => row.id === task.parentId) : undefined;
-  const { projects } = useProjects();
-  const { savedTags } = useTag();
-  const { focusSessions } = useFocus();
-  const { timeblocks } = useTimeblocks();
+  const projects = useProjects((s) => s.projects);
+  const savedTags = useTag((s) => s.savedTags);
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const focusFailed = useFocus((s) => !!s.loadError && !s.focusSessions.length);
+  const timeblocks = useTimeblocks((s) => s.timeblocks);
+  const blocksFailed = useTimeblocks((s) => !!s.loadError && !s.timeblocks.length);
   const now = useNow();
   const [title, setTitle] = useState(task.title);
   const [busy, setBusy] = useState(false);
@@ -64,9 +85,7 @@ export function TaskDetails({
     try {
       await updateTask(task.id!, updates);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not save task",
-      );
+      taskSaveFailed("the task", error, () => void save(updates));
     }
   };
   const changeDeadline = (day: string | null) => {
@@ -117,7 +136,7 @@ export function TaskDetails({
           disabled={!!task.deletedAt}
         />
         <button
-          onClick={() => void toggleStar(task.id!).catch(() => toast.error("Could not save task"))}
+          onClick={() => void save({ starredAt: task.starredAt != null ? null : Date.now() })}
           disabled={!!task.deletedAt}
           aria-pressed={task.starredAt != null}
           aria-label={task.starredAt != null ? "Unstar task" : "Star task"}
@@ -269,7 +288,7 @@ export function TaskDetails({
         <div className="flex flex-wrap items-center gap-2">
           <TaskTimeLog task={task} />
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            {formatMinutes(taskMinutes(task, focusSessions) - (task.loggedMinutes ?? 0))} focused + {formatMinutes(task.loggedMinutes ?? 0)} logged
+            {!focusFailed && `${formatMinutes(taskMinutes(task, focusSessions) - (task.loggedMinutes ?? 0))} focused + `}{formatMinutes(task.loggedMinutes ?? 0)} logged
           </span>
         </div>
 
@@ -334,15 +353,22 @@ export function TaskDetails({
       <TaskSubtasks key={`subtasks-${task.id}`} task={task} onOpen={onOpenTask} />
 
       <div className="mt-auto space-y-1 rounded-xl bg-muted/40 p-3 text-xs text-muted-foreground">
-        <p className="font-mono tabular-nums">
-          <span className="text-foreground">
-            {formatMinutes(taskMinutes(task, focusSessions))} /{" "}
-            {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : "—"}
-          </span>{" "}
-          actual / planned
-          {sessions.length > 0 &&
-            ` · ${sessions.length} session${sessions.length === 1 ? "" : "s"}`}
-        </p>
+        {focusFailed ? (
+          <LoadError what="your focus history" retry={() => useFocus.getState().loadFocusSessions()} />
+        ) : (
+          <p className="font-mono tabular-nums">
+            <span className="text-foreground">
+              {formatMinutes(taskMinutes(task, focusSessions))} /{" "}
+              {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : "—"}
+            </span>{" "}
+            actual / planned
+            {sessions.length > 0 &&
+              ` · ${sessions.length} session${sessions.length === 1 ? "" : "s"}`}
+          </p>
+        )}
+        {blocksFailed && (
+          <LoadError what="your calendar blocks" retry={() => useTimeblocks.getState().loadTimeblocks()} />
+        )}
         {blocks.length > 0 && (
           <div className="space-y-1">
             <p>Calendar blocks · <span className="font-mono tabular-nums">{blocks.length}</span> in the next <span className="font-mono tabular-nums">14</span> days</p>

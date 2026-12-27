@@ -129,9 +129,15 @@ function ConfirmDialog({
             disabled={working}
             onClick={async () => {
               setWorking(true);
-              await onConfirm();
-              setWorking(false);
-              onOpenChange(false);
+              try {
+                await onConfirm();
+                onOpenChange(false);
+              } catch (error) {
+                console.error(`${confirmLabel} failed:`, error);
+                toast.error("That didn't work. Check your connection and try again.");
+              } finally {
+                setWorking(false);
+              }
             }}
           >
             {working ? "Working…" : confirmLabel}
@@ -145,24 +151,25 @@ function ConfirmDialog({
 // ── Account section ──────────────────────────────────────────────────────────
 
 export default function AccountSettings(): JSX.Element {
-  const { user, ready, signOut, deleteAccount } = useAuth();
-  const {
-    status,
-    phase,
-    pending,
-    progress,
-    rejected,
-    syncedAt,
-    lastWriter,
-    paused,
-    error,
-    syncNow,
-    setPaused,
-    resyncEverything,
-    deleteCloudCopy,
-    getBackup,
-  } = useSync();
-  const { name } = useConfig();
+  const user = useAuth((s) => s.user);
+  const ready = useAuth((s) => s.ready);
+  const signOut = useAuth((s) => s.signOut);
+  const deleteAccount = useAuth((s) => s.deleteAccount);
+  const status = useSync((s) => s.status);
+  const phase = useSync((s) => s.phase);
+  const pending = useSync((s) => s.pending);
+  const progress = useSync((s) => s.progress);
+  const rejected = useSync((s) => s.rejected);
+  const syncedAt = useSync((s) => s.syncedAt);
+  const lastWriter = useSync((s) => s.lastWriter);
+  const paused = useSync((s) => s.paused);
+  const error = useSync((s) => s.error);
+  const syncNow = useSync((s) => s.syncNow);
+  const setPaused = useSync((s) => s.setPaused);
+  const resyncEverything = useSync((s) => s.resyncEverything);
+  const deleteCloudCopy = useSync((s) => s.deleteCloudCopy);
+  const getBackup = useSync((s) => s.getBackup);
+  const name = useConfig((s) => s.name);
 
   const [confirm, setConfirm] = useState<"resync" | "wipe" | "delete" | null>(
     null,

@@ -20,20 +20,23 @@ export function ContextPicker({
   sources,
   onChange,
   tokens,
-  contextInput,
+  getContextInput,
 }: {
   sources: ContextSourceId[];
   onChange: (next: ContextSourceId[]) => void;
   tokens: number;
-  contextInput: ContextInput;
+  getContextInput: () => ContextInput;
 }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  // Read when the preview opens; the timer is not followed while closed.
+  const contextInput = useMemo(() => (open ? getContextInput() : null), [open, getContextInput]);
   const toggle = (id: ContextSourceId) =>
     onChange(
       sources.includes(id) ? sources.filter((s) => s !== id) : [...sources, id]
     );
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           className={cn(
@@ -60,7 +63,7 @@ export function ContextPicker({
         <div className="flex flex-col gap-0.5">
           {CONTEXT_SOURCES.map((source) => {
             const active = sources.includes(source.id);
-            const block = buildContextBlock(source.id, contextInput);
+            const block = contextInput && buildContextBlock(source.id, contextInput);
             const cost = block ? estimateTokens(block) : 0;
             return (
               <button

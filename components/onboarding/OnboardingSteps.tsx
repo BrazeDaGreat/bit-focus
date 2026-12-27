@@ -181,8 +181,9 @@ export function AccountStep({
 }: {
   onNameFromAccount: (name: string) => void;
 }): JSX.Element {
-  const { user } = useAuth();
-  const { bootstrapping, restored } = useSync();
+  const user = useAuth((s) => s.user);
+  const bootstrapping = useSync((s) => s.bootstrapping);
+  const restored = useSync((s) => s.restored);
 
   if (user) {
     const found = restored ? summarizeRestored(restored) : [];
@@ -607,7 +608,7 @@ export function ReadyStep({
   tagCount: number;
   notify: boolean;
 }): JSX.Element {
-  const { user } = useAuth();
+  const user = useAuth((s) => s.user);
 
   const rows = [
     { label: "Name", value: name || "—" },

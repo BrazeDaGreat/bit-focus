@@ -23,6 +23,7 @@
  */
 
 import { PB_AUTH_STORAGE_KEY } from "@/lib/pocketbase";
+import { BACKUP_REMINDED_KEY, STORAGE_EXPLAINED_KEY } from "@/lib/storage-care";
 
 /**
  * Prefix owned by the sync engine itself.
@@ -62,6 +63,9 @@ const DEVICE_LOCAL_KEYS: readonly string[] = [
   "bitfocus.lastAutoBackup",
   "bitfocus.lastCompleteBackup",
   "bitfocus.lastCompleteBackupSource",
+  // What this browser has already been told about keeping its data.
+  STORAGE_EXPLAINED_KEY,
+  BACKUP_REMINDED_KEY,
   "timerMode",
   // Picture-in-Picture mirror of the timer, rewritten several times a second.
   "piptimer",

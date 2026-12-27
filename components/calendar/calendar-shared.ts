@@ -80,6 +80,8 @@ export interface MonthOverviewProps {
   month: Date;
   /** Focus sessions in the visible weeks, already filtered by the Show menu. */
   sessions: FocusSession[];
+  /** Sessions could not be read, so a day without any says nothing about focus. */
+  sessionsUnavailable?: boolean;
   /** Planned block occurrences in the visible weeks, already filtered. */
   occurrences: TimeblockOccurrence[];
   /** Task deadlines in the visible weeks (kind "deadline"), already filtered. */

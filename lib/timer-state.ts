@@ -202,7 +202,7 @@ export function cyclePosition(state: Pick<PomoState, "pomodoroSettings" | "compl
 }
 
 /** Human label for the current Pomodoro phase. */
-export function phaseLabel(state: PomoState): string {
+export function phaseLabel(state: Pick<PomoState, "phase" | "isLongBreak">): string {
   if (state.phase === "focus") return "Focus";
   return state.isLongBreak ? "Long break" : "Break";
 }

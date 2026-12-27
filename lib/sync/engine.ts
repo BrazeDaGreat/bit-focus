@@ -27,7 +27,6 @@
  */
 
 import db from "@/lib/db";
-import SaveManager from "@/lib/SaveManager";
 import { pb, SYNC_COLLECTION } from "@/lib/pocketbase";
 import { applyRecords, rehydratePersistedStores, type ApplyReport } from "./apply";
 import { IdCache, toWire } from "./codec";
@@ -451,6 +450,8 @@ async function retireLegacySnapshot(): Promise<void> {
 async function captureBackup(): Promise<void> {
   if (await readMeta(META_BACKUP_DONE)) return;
   try {
+    // Needed once per browser, so it stays out of what every page downloads.
+    const { default: SaveManager } = await import("@/lib/SaveManager");
     const payload = await SaveManager.exportJSON();
     await withoutTracking(async () => {
       await db.syncBackup.add({

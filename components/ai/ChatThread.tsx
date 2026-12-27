@@ -10,8 +10,7 @@ import { useState, useEffect, useCallback, useRef, useMemo, type JSX } from "rea
 import { useChat } from "@ai-sdk/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Settings, Send, Square, Sparkles, Download, AlertCircle } from "lucide-react";
+import { Send, Square, Download, AlertCircle } from "lucide-react";
 import { attachmentsOf, branchMessages, messageText, sourcesOf, type ChatAttachment } from "@/lib/ai-conversations";
 import { ChatAttachments, SaveAnswerDialog } from "@/components/ai/ChatExtras";
 import { useAIChat } from "@/hooks/useAIChat";
@@ -23,6 +22,7 @@ import { DECLINED_RESULT, needsConfirmation } from "@/lib/ai-tools";
 import type { AIChat } from "@/lib/db";
 import { type UIMessage as Message, DefaultChatTransport } from "ai";
 import { toast } from "sonner";
+import { saveFailed } from "@/lib/save-error";
 import { DEFAULT_CONTEXT, downloadChat, type PendingCall } from "./chat-shared";
 import { AssistantAvatar, UserMessage, AssistantMessage, ThinkingDots } from "./ChatMessages";
 import { ContextPicker, ModelPicker } from "./ChatControls";
@@ -61,60 +61,6 @@ const QUICK_PROMPTS = [
  */
 const MAX_AUTO_CONTINUE = 4;
 
-// ── Empty and loading states ──────────────────────────────────────────────────
-
-export function EmptyThread({
-  configured,
-  onNew,
-  onOpenSettings,
-}: {
-  configured: boolean;
-  onNew: () => void;
-  onOpenSettings: () => void;
-}): JSX.Element {
-  return (
-    <div className="flex flex-1 items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-2xl border bg-card p-6 text-center shadow-xs">
-        <div className="mx-auto grid size-11 place-items-center rounded-xl bg-primary/12">
-          <Sparkles className="size-5 text-primary" />
-        </div>
-        <h2 className="mt-4 text-base font-semibold tracking-tight">
-          {configured ? "Ask about your focus" : "Set up AI"}
-        </h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          {configured
-            ? "The assistant can read your sessions, projects, and timer, and can act on them with your approval."
-            : "Add an OpenAI-compatible endpoint and key, then choose a default model in AI settings."}
-        </p>
-        <Button
-          onClick={configured ? onNew : onOpenSettings}
-          className="mt-5 h-10 gap-2 rounded-xl"
-        >
-          {configured ? (
-            <>
-              <Plus className="size-3.5" /> New chat
-            </>
-          ) : (
-            <>
-              <Settings className="size-3.5" /> Open settings
-            </>
-          )}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function ThreadSkeleton(): JSX.Element {
-  return (
-    <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 p-6">
-      <Skeleton className="ml-auto h-16 w-2/3 rounded-2xl" />
-      <Skeleton className="h-28 w-full rounded-2xl" />
-      <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
-    </div>
-  );
-}
-
 // ── Thread ────────────────────────────────────────────────────────────────────
 
 export function Thread({
@@ -127,7 +73,7 @@ export function Thread({
   apiKey,
   configured,
   customPrompt,
-  contextInput,
+  getContextInput,
   onSaveContext,
   onBranch,
   onOpenSettings,
@@ -141,12 +87,15 @@ export function Thread({
   apiKey: string;
   configured: boolean;
   customPrompt: string;
-  contextInput: ContextInput;
+  /** Reads the app's data and the timer as they are right now. */
+  getContextInput: () => ContextInput;
   onBranch: (chat: AIChat) => Promise<void>;
   onSaveContext: (id: string, sources: ContextSourceId[]) => void;
   onOpenSettings: () => void;
 }): JSX.Element {
-  const { saveMessages, generateChatTitle, chats } = useAIChat();
+  const saveMessages = useAIChat((s) => s.saveMessages);
+  const generateChatTitle = useAIChat((s) => s.generateChatTitle);
+  const chats = useAIChat((s) => s.chats);
   const runTool = useAITools();
 
   const [sources, setSources] = useState<ContextSourceId[]>(() => {
@@ -204,22 +153,22 @@ export function Thread({
     []
   );
 
-  const systemPrompt = useMemo(() => {
-    const context = buildContext(sources, contextInput);
-    return [customPrompt, context].filter(Boolean).join("\n\n") || undefined;
-  }, [customPrompt, sources, contextInput]);
-
   // The transport reads the latest values on each send without rebuilding.
-  const bodyRef = useRef({ modelId, apiKey, baseUrl, systemPrompt });
+  const bodyRef = useRef({ modelId, apiKey, baseUrl, customPrompt, sources, getContextInput });
   useEffect(() => {
-    bodyRef.current = { modelId, apiKey, baseUrl, systemPrompt };
-  }, [modelId, apiKey, baseUrl, systemPrompt]);
+    bodyRef.current = { modelId, apiKey, baseUrl, customPrompt, sources, getContextInput };
+  }, [modelId, apiKey, baseUrl, customPrompt, sources, getContextInput]);
 
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        body: () => bodyRef.current,
+        body: () => {
+          const { modelId, apiKey, baseUrl, customPrompt, sources, getContextInput } = bodyRef.current;
+          const context = buildContext(sources, getContextInput());
+          const systemPrompt = [customPrompt, context].filter(Boolean).join("\n\n") || undefined;
+          return { modelId, apiKey, baseUrl, systemPrompt };
+        },
       }),
     []
   );
@@ -284,10 +233,22 @@ export function Thread({
 
   // Debounced persistence to IndexedDB.
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A retry writes the conversation as it is by then, never an older copy.
+  const latestMessages = useRef(messages);
   useEffect(() => {
+    latestMessages.current = messages;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      if (messages.length > 0) saveMessages(chat.id, messages);
+      if (messages.length === 0) return;
+      const stored = () => useAIChat.getState().chats.find((c) => c.id === chat.id)?.messages;
+      const persist = () => {
+        void saveMessages(chat.id, latestMessages.current).catch((error) => {
+          const held = stored();
+          // Skip if something newer was written meanwhile, e.g. after reopening.
+          saveFailed("the conversation", error, () => { if (stored() === held) persist(); });
+        });
+      };
+      persist();
     }, 600);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -388,8 +349,8 @@ export function Thread({
   );
 
   const contextTokens = useMemo(
-    () => estimateTokens(buildContext(sources, contextInput)),
-    [sources, contextInput]
+    () => estimateTokens(buildContext(sources, getContextInput())),
+    [sources, getContextInput]
   );
 
   const updateSources = useCallback(
@@ -526,7 +487,7 @@ export function Thread({
                   sources={sources}
                   onChange={updateSources}
                   tokens={contextTokens}
-                  contextInput={contextInput}
+                  getContextInput={getContextInput}
                 />
                 <ModelPicker
                   models={models}

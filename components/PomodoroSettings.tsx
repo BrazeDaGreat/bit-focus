@@ -71,7 +71,9 @@ export default function PomodoroSettings({
 }: PomodoroSettingsProps): JSX.Element {
   const { state, setPomodoroSettings, resetCycle } = usePomoStatus();
   const settings = state.pomodoroSettings;
-  const { autoStartBreaks, autoStartFocus, setPreference } = usePreferences();
+  const autoStartBreaks = usePreferences((s) => s.autoStartBreaks);
+  const autoStartFocus = usePreferences((s) => s.autoStartFocus);
+  const setPreference = usePreferences((s) => s.setPreference);
 
   const activePreset = POMODORO_PRESETS.find(
     (p) =>

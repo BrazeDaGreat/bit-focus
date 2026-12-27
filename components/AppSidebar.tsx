@@ -49,7 +49,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { FaRegKeyboard } from "react-icons/fa6";
 import { useProjects } from "@/hooks/useProjects";
 import { cn } from "@/lib/utils";
-import dayjs from "dayjs";
+import { addMonths, addYears, differenceInDays, differenceInMonths, differenceInYears } from "date-fns";
 
 export type NavItem = {
   title: string;
@@ -88,7 +88,7 @@ const DOCK_SLOTS = 4;
  */
 export function useNavItems() {
   const pathname = usePathname();
-  const { featureToggles } = useConfig();
+  const featureToggles = useConfig((s) => s.featureToggles);
 
   const visible = (list: NavItem[]) =>
     list.filter((item) => !item.feature || featureToggles[item.feature]);
@@ -110,15 +110,14 @@ export function useNavItems() {
 export function AppSidebar(): JSX.Element {
   const pathname = usePathname();
   const router = useRouter();
-  const { loadingConfig } = useConfig();
-  const { loadProjects } = useProjects();
+  const ensureProjects = useProjects((s) => s.ensureLoaded);
   const { state: sidebarState, isMobile, setOpenMobile } = useSidebar();
   const { pinned, more, overflow, isActive } = useNavItems();
 
   // The configuration itself is loaded once by AppShell.
   useEffect(() => {
-    loadProjects();
-  }, [loadProjects]);
+    void ensureProjects();
+  }, [ensureProjects]);
 
   // Navigation used to pause the timer and resume it afterwards, because
   // links seemed dead while a session ran. The timer's per-second tick was an
@@ -200,7 +199,7 @@ export function AppSidebar(): JSX.Element {
     <Sidebar className="border-r-0">
       {/* ── Header: profile card ── */}
       <SidebarHeader className="p-3 pb-2">
-        <UserConfigButton loadingConfig={loadingConfig} />
+        <UserConfigButton />
         <CommandButton />
       </SidebarHeader>
 
@@ -300,7 +299,7 @@ export function AppSidebar(): JSX.Element {
 // ── Search-style button that opens the command palette ──
 
 function CommandButton(): JSX.Element {
-  const { setPaletteOpen } = useCommandPalette();
+  const setPaletteOpen = useCommandPalette((s) => s.setPaletteOpen);
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <button
@@ -322,7 +321,7 @@ function CommandButton(): JSX.Element {
 // ── Keyboard shortcuts button that opens the help dialog ──
 
 function ShortcutsButton(): JSX.Element {
-  const { setHelpOpen } = useShortcutsDialog();
+  const setHelpOpen = useShortcutsDialog((s) => s.setHelpOpen);
   return (
     <Button
       variant="ghost"
@@ -438,18 +437,20 @@ function ThemeIconButton(): JSX.Element {
 }
 
 const calculateAge = (dob: Date) => {
-  const today = dayjs();
-  const birthDate = dayjs(dob);
+  const today = new Date();
 
-  const years = today.diff(birthDate, "year");
-  const months = today.diff(birthDate.add(years, "year"), "month");
-  const days = today.diff(birthDate.add(years, "year").add(months, "month"), "day");
+  const years = differenceInYears(today, dob);
+  const months = differenceInMonths(today, addYears(dob, years));
+  const days = differenceInDays(today, addMonths(addYears(dob, years), months));
   return { years, months, days };
 };
 
-function UserConfigButton({ loadingConfig }: { loadingConfig: boolean }): JSX.Element {
-  const { name, dob } = useConfig();
-  const { user } = useAuth();
+function UserConfigButton(): JSX.Element {
+  const name = useConfig((s) => s.name);
+  const dob = useConfig((s) => s.dob);
+  // Only the first load: a later reload keeps the card that is already on screen.
+  const loading = useConfig((s) => s.loadingConfig && s.name === "NULL");
+  const user = useAuth((s) => s.user);
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
 
@@ -457,7 +458,7 @@ function UserConfigButton({ loadingConfig }: { loadingConfig: boolean }): JSX.El
   const hasDob = !!dob;
   const age = dob ? calculateAge(new Date(dob)) : null;
 
-  if (loadingConfig) {
+  if (loading) {
     return <Skeleton className="h-14 w-full rounded-xl" />;
   }
 

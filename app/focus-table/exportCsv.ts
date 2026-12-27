@@ -10,7 +10,7 @@
  */
 
 import type { FocusSession } from "@/hooks/useFocus";
-import dayjs from "dayjs";
+import { format } from "date-fns";
 
 function escapeCsvField(value: string): string {
   if (/[",\n\r]/.test(value)) {
@@ -45,7 +45,7 @@ export function exportSessionsCsv(sessions: FocusSession[]): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `focus-sessions-${dayjs().format("YYYY-MM-DD")}.csv`;
+  a.download = `focus-sessions-${format(new Date(), "yyyy-MM-dd")}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }

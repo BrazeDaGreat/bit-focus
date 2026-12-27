@@ -34,6 +34,7 @@
  */
 
 import { create } from "zustand";
+import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 import db, { QuickLink } from "@/lib/db";
 import { useTasks } from "@/hooks/useTasks";
 
@@ -177,12 +178,16 @@ interface ProjectsState {
   milestones: Milestone[];
   /** Array of all issues */
   issues: Issue[];
-  /** Loading state indicator */
+  /** True until the first load settles. A later refresh never sets it again. */
   loadingProjects: boolean;
+  /** Why the last load failed. Data already held stays in place. */
+  loadError: string | null;
 
   // Project operations
-  /** Load all project data from database */
+  /** Re-read all project data from the database */
   loadProjects: () => Promise<void>;
+  /** Load when nothing is held yet, or the stored data changed. Use this on page visits. */
+  ensureLoaded: () => Promise<void>;
   /** Create a new project */
   addProject: (
     title: string,
@@ -250,31 +255,32 @@ interface ProjectsState {
  * @hook
  * @returns {ProjectsState} Project management state and operations
  */
-export const useProjects = create<ProjectsState>((set, get) => ({
+export const useProjects = create<ProjectsState>((set, get) => {
+  const loader = createStoreLoader(
+    ["projects", "milestones", "issues"],
+    () => Promise.all([db.projects.toArray(), db.milestones.toArray(), db.issues.toArray()]),
+    ([projects, milestones, issues]) =>
+      set({ projects, milestones, issues, loadingProjects: false, loadError: null }),
+    (error) => {
+      console.error("Failed to load projects:", error);
+      set({ loadingProjects: false, loadError: loadErrorMessage(error) });
+    }
+  );
+
+  return {
   // Initial state
   projects: [],
   milestones: [],
   issues: [],
   loadingProjects: true,
+  loadError: null,
 
   /**
    * Load All Project Data
    */
-  loadProjects: async () => {
-    set({ loadingProjects: true });
-    try {
-      const [projects, milestones, issues] = await Promise.all([
-        db.projects.toArray(),
-        db.milestones.toArray(),
-        db.issues.toArray(),
-      ]);
-      set({ projects, milestones, issues });
-    } catch (error) {
-      console.error("Failed to load projects:", error);
-    } finally {
-      set({ loadingProjects: false });
-    }
-  },
+  loadProjects: () => loader.load(),
+
+  ensureLoaded: () => loader.ensure(),
 
   /**
    * Add New Project
@@ -749,4 +755,5 @@ export const useProjects = create<ProjectsState>((set, get) => ({
       }));
     }
   },
-}));
+  };
+});

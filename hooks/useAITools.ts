@@ -14,12 +14,12 @@
 
 import { type ChatSource } from "@/lib/ai-conversations";
 import { useCallback } from "react";
-import dayjs from "dayjs";
+import { format, isAfter, subDays } from "date-fns";
 import { useFocus } from "@/hooks/useFocus";
 import { useTasks } from "@/hooks/useTasks";
 import { isTaskOverdue, matchesTask, taskDeadline, taskMinutes, dateInput, descriptionText } from "@/lib/tasks";
 import { useProjects } from "@/hooks/useProjects";
-import { usePomo } from "@/hooks/PomoContext";
+import { usePomoStatus } from "@/hooks/PomoContext";
 import { useTag } from "@/hooks/useTag";
 import { useConfig } from "@/hooks/useConfig";
 import { useNotepad } from "@/hooks/useNotepad";
@@ -38,27 +38,46 @@ function str(input: ToolInput, key: string): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+/** Which stores each read tool answers from. */
+const READS: Record<string, ("focus" | "projects" | "tasks")[]> = {
+  getFocusSummary: ["focus"],
+  getTagBreakdown: ["focus"],
+  listSessions: ["focus"],
+  getProjectsOverview: ["focus", "projects", "tasks"],
+  getUpcomingTasks: ["projects", "tasks"],
+};
+
+/** A failed load must reach the model as an error, not as zero totals. */
+function assertLoaded(name: string) {
+  const failed = {
+    focus: () => !!useFocus.getState().loadError && !useFocus.getState().focusSessions.length,
+    projects: () => !!useProjects.getState().loadError && !useProjects.getState().projects.length,
+    tasks: () => !!useTasks.getState().error && !useTasks.getState().tasks.length,
+  };
+  for (const store of READS[name] ?? []) {
+    if (failed[store]()) throw new Error(`Couldn't load ${store === "focus" ? "focus sessions" : store} from this browser.`);
+  }
+}
+
 export function useAITools() {
-  const { focusSessions, addFocusSession } = useFocus();
-  const { projects } = useProjects();
-  const { tasks, addTask, updateTask } = useTasks();
-  const { state: timerState, start, pause, setMode } = usePomo();
-  const { tag: activeTag, setTag } = useTag();
-  const { webhook } = useConfig();
-  const appendContent = useNotepad((s) => s.appendContent);
+  const { getTimer, start, pause, setMode } = usePomoStatus();
 
   const execute = useCallback(
     async (name: string, rawInput: unknown): Promise<unknown> => {
       const input = (rawInput ?? {}) as ToolInput;
+      assertLoaded(name);
+      const { focusSessions, addFocusSession } = useFocus.getState();
+      const { projects } = useProjects.getState();
+      const { tasks, addTask, updateTask } = useTasks.getState();
 
       switch (name) {
         // ── Read ────────────────────────────────────────────────────────────
         case "getFocusSummary": {
           const days = num(input, "days", 7);
-          const through = dayjs(str(input, "__atISO"));
-          const since = through.subtract(days, "day");
+          const through = new Date(str(input, "__atISO") ?? Date.now());
+          const since = subDays(through, days);
           const inRange = focusSessions.filter((s) =>
-            dayjs(s.startTime).isAfter(since) && !dayjs(s.startTime).isAfter(through)
+            isAfter(s.startTime, since) && !isAfter(s.startTime, through)
           );
           const seconds = reduceSessions(inRange);
           return {
@@ -78,11 +97,11 @@ export function useAITools() {
 
         case "getTagBreakdown": {
           const days = num(input, "days", 7);
-          const through = dayjs(str(input, "__atISO"));
-          const since = through.subtract(days, "day");
+          const through = new Date(str(input, "__atISO") ?? Date.now());
+          const since = subDays(through, days);
           const totals = new Map<string, { minutes: number; sessions: number }>();
           for (const session of focusSessions) {
-            if (!dayjs(session.startTime).isAfter(since) || dayjs(session.startTime).isAfter(through)) continue;
+            if (!isAfter(session.startTime, since) || isAfter(session.startTime, through)) continue;
             const key = session.tag?.trim() || "Untagged";
             const entry = totals.get(key) ?? { minutes: 0, sessions: 0 };
             entry.minutes += Math.round(reduceSessions([session]) / 60);
@@ -101,11 +120,11 @@ export function useAITools() {
           const days = num(input, "days", 7);
           const limit = num(input, "limit", 20);
           const tag = str(input, "tag");
-          const through = dayjs(str(input, "__atISO"));
-          const since = through.subtract(days, "day");
+          const through = new Date(str(input, "__atISO") ?? Date.now());
+          const since = subDays(through, days);
           return {
             sessions: focusSessions
-              .filter((s) => dayjs(s.startTime).isAfter(since) && !dayjs(s.startTime).isAfter(through))
+              .filter((s) => isAfter(s.startTime, since) && !isAfter(s.startTime, through))
               .filter((s) => (tag ? s.tag === tag : true))
               .sort(
                 (a, b) =>
@@ -116,7 +135,7 @@ export function useAITools() {
               .map((s) => ({
                 id: s.id,
                 tag: s.tag || "Untagged",
-                start: dayjs(s.startTime).format("YYYY-MM-DD HH:mm"),
+                start: format(s.startTime, "yyyy-MM-dd HH:mm"),
                 minutes: Math.round(reduceSessions([s]) / 60),
               })),
           };
@@ -141,6 +160,8 @@ export function useAITools() {
         }
 
         case "getTimerState": {
+          const timerState = getTimer();
+          const activeTag = useTag.getState().tag;
           return {
             mode: timerState.mode,
             phase: timerState.phase,
@@ -158,7 +179,7 @@ export function useAITools() {
         case "startTimer": {
           const tag = str(input, "tag");
           const mode = str(input, "mode") === "pomodoro" ? "pomodoro" : "standard";
-          if (tag) setTag(tag);
+          if (tag) useTag.getState().setTag(tag);
           setMode(mode);
           start();
           return { ok: true, message: `Started a ${mode} session.` };
@@ -214,6 +235,7 @@ export function useAITools() {
         case "sendWebhookMessage": {
           const message = str(input, "message");
           if (!message) return { ok: false, message: "Nothing to send." };
+          const { webhook } = useConfig.getState();
           if (!webhook) {
             return {
               ok: false,
@@ -229,7 +251,7 @@ export function useAITools() {
         case "appendToNotepad": {
           const text = str(input, "text");
           if (!text) return { ok: false, message: "Nothing to save." };
-          appendContent(text);
+          useNotepad.getState().appendContent(text);
           return { ok: true, message: "Saved to the notepad." };
         }
 
@@ -237,36 +259,22 @@ export function useAITools() {
           return { ok: false, message: `Unknown tool: ${name}` };
       }
     },
-    [
-      focusSessions,
-      addFocusSession,
-      projects,
-      tasks,
-      addTask,
-      updateTask,
-      timerState,
-      activeTag,
-      start,
-      pause,
-      setMode,
-      setTag,
-      webhook,
-      appendContent,
-    ]
+    [getTimer, start, pause, setMode]
   );
   return useCallback(async (name: string, rawInput: unknown): Promise<unknown> => {
     const input = (rawInput ?? {}) as ToolInput;
-    const now = dayjs();
+    const now = new Date();
     const data = await execute(name, { ...input, __atISO: now.toISOString() });
     const sources: ChatSource[] = [];
     if (["getFocusSummary", "getTagBreakdown", "listSessions"].includes(name)) {
-      const from = now.subtract(num(input, "days", 7), "day");
+      const from = subDays(now, num(input, "days", 7));
       const params = new URLSearchParams({ sourceFrom: from.toISOString(), sourceTo: now.toISOString() });
       if (typeof input.tag === "string") params.set("tag", input.tag);
-      sources.push({ label: `Focus sessions · ${from.format("D MMM YYYY HH:mm")} – ${now.format("D MMM YYYY HH:mm")}`, href: `/focus-table?${params}` });
+      sources.push({ label: `Focus sessions · ${format(from, "d MMM yyyy HH:mm")} – ${format(now, "d MMM yyyy HH:mm")}`, href: `/focus-table?${params}` });
       return { ...(data as object), range: { from: from.toISOString(), to: now.toISOString() }, sources };
     }
     if (name === "getProjectsOverview" || name === "getUpcomingTasks") {
+      const { tasks } = useTasks.getState();
       // Put links on the actual returned records, including nested task groups.
       const linkRecords = (value: unknown): unknown => {
         if (Array.isArray(value)) return value.map(linkRecords);
@@ -287,6 +295,6 @@ export function useAITools() {
       return { ...linked, sources: sources.slice(0, 12) };
     }
     return data;
-  }, [execute, tasks]);
+  }, [execute]);
 
 }

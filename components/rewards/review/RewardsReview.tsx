@@ -14,6 +14,8 @@ import { useMemo, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
+import LoadError from "@/components/LoadError";
+import { ReviewSkeleton } from "@/components/rewards/RewardsSkeleton";
 import { Gems } from "@/components/rewards/Gem";
 import { useRewards } from "@/hooks/useRewards";
 import { useTag } from "@/hooks/useTag";
@@ -72,6 +74,8 @@ function ListRow({ label, detail, amount, dot }: { label: string; detail?: strin
 
 export function RewardsReview() {
   const loaded = useRewards((s) => s.loaded);
+  const loadError = useRewards((s) => s.loadError);
+  const loadRewards = useRewards((s) => s.loadRewards);
   const ledger = useRewards((s) => s.ledger);
   const savedTags = useTag((s) => s.savedTags);
 
@@ -97,17 +101,7 @@ export function RewardsReview() {
   }, [ledger]);
 
   if (!loaded) {
-    return (
-      <div className="grid gap-6 lg:grid-cols-2">
-        {[0, 1].map((i) => (
-          <div key={i} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-xs">
-            <Skeleton className="h-4 w-32 rounded-md" />
-            <Skeleton className="h-[180px] w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-          </div>
-        ))}
-      </div>
-    );
+    return loadError ? <LoadError what="your gem history" retry={loadRewards} /> : <ReviewSkeleton />;
   }
 
   return (

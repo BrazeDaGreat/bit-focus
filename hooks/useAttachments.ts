@@ -11,6 +11,8 @@ export async function getAttachmentBlob(uid: string): Promise<Blob | undefined> 
 
 export function useTaskAttachments(taskUid?: string) {
   const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const urls = useRef(new Map<string, string>());
   const revokeUrls = useCallback(() => {
     for (const url of urls.current.values()) URL.revokeObjectURL(url);
@@ -19,11 +21,20 @@ export function useTaskAttachments(taskUid?: string) {
 
   useEffect(() => {
     setAttachments([]);
+    setFailed(false);
     if (!taskUid) return;
     const subscription = liveQuery(() => db.taskAttachments.where("taskUid").equals(taskUid).sortBy("createdAt"))
-      .subscribe({ next: setAttachments, error: () => toast.error("Could not load attachments") });
+      .subscribe({
+        next: setAttachments,
+        error: (error) => {
+          console.error("Failed to load attachments:", error);
+          setFailed(true);
+        },
+      });
     return () => { subscription.unsubscribe(); revokeUrls(); };
-  }, [taskUid, revokeUrls]);
+  }, [taskUid, attempt, revokeUrls]);
+
+  const retry = useCallback(async () => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
     const live = new Set(attachments.map((attachment) => attachment.uid));
@@ -40,7 +51,8 @@ export function useTaskAttachments(taskUid?: string) {
       rows.push({ uid: crypto.randomUUID(), taskUid, name: file.name, type: file.type,
         size: file.size, blob: file, createdAt: new Date() });
     }
-    if (rows.length) await db.taskAttachments.bulkAdd(rows);
+    // One transaction, so trying again after a failure cannot add a file twice.
+    if (rows.length) await db.transaction("rw", db.taskAttachments, () => db.taskAttachments.bulkAdd(rows));
     return rows;
   }, [taskUid]);
 
@@ -58,7 +70,7 @@ export function useTaskAttachments(taskUid?: string) {
     return urls.current.get(uid);
   }, [attachments, taskUid]);
 
-  return { attachments, add, remove, urlFor };
+  return { attachments, failed, retry, add, remove, urlFor };
 }
 
 export type TaskAttachmentsState = ReturnType<typeof useTaskAttachments>;

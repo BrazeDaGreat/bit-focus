@@ -37,7 +37,8 @@
  */
 
 import { create } from "zustand";
-import db from "@/lib/db";
+import db, { ensureOpen } from "@/lib/db";
+import { loadErrorMessage } from "@/lib/store-loader";
 
 /** Toggleable app features. Pages for disabled features are hidden. */
 export type FeatureKey = "calendar" | "aiChat" | "projects" | "notes" | "rewards";
@@ -83,6 +84,8 @@ interface ConfigState {
   featureToggles: FeatureToggles;
   /** Loading state indicator for UI feedback */
   loadingConfig: boolean;
+  /** Why the last load failed. A profile that can't be read is not a missing one. */
+  loadError: string | null;
   /** Function to update configuration with new values */
   setConfig: (name: string, dob: Date | null, webhook: string, currency: string, sendWebhookUpdates?: boolean) => Promise<void>;
   /** Update some fields, keeping every other field on the record */
@@ -157,6 +160,7 @@ export const useConfig = create<ConfigState>((set, get) => ({
   currency: "USD", // Add this line
   featureToggles: DEFAULT_FEATURE_TOGGLES,
   loadingConfig: true,
+  loadError: null,
 
   /**
    * Set User Configuration
@@ -229,13 +233,12 @@ export const useConfig = create<ConfigState>((set, get) => ({
    * configuration record (if one exists).
    */
   setFeatureToggle: async (key, enabled) => {
-    const featureToggles = { ...get().featureToggles, [key]: enabled };
-    set({ featureToggles });
     await db.configuration
       .toCollection()
       .modify((config) => {
-        config.featureToggles = featureToggles;
+        config.featureToggles = { ...config.featureToggles, [key]: enabled };
       });
+    set((state) => ({ featureToggles: { ...state.featureToggles, [key]: enabled } }));
   },
 
   /**
@@ -263,8 +266,10 @@ export const useConfig = create<ConfigState>((set, get) => ({
   loadConfig: async () => {
     set({ loadingConfig: true });
     try {
+      await ensureOpen();
       // Fetch first (and only) configuration record
       const config = await db.configuration.toCollection().first();
+      set({ loadError: null });
       if (config) {
         set({
           name: config.name,
@@ -277,6 +282,7 @@ export const useConfig = create<ConfigState>((set, get) => ({
       }
     } catch (error) {
       console.error("Failed to load configuration:", error);
+      set({ loadError: loadErrorMessage(error) });
     } finally {
       // Always clear loading state
       set({ loadingConfig: false });

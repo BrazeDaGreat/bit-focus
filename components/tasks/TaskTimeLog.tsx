@@ -30,7 +30,8 @@ export function TaskTimeLog({ task, open: controlledOpen, onOpenChange, triggerC
 }
 
 function TimeLogForm({ task }: { task: Task }) {
-  const { logTime, updateTask } = useTasks();
+  const logTime = useTasks((s) => s.logTime);
+  const updateTask = useTasks((s) => s.updateTask);
   const [value, setValue] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);

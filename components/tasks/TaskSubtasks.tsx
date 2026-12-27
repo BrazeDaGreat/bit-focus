@@ -3,19 +3,25 @@
 import { useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { format } from "date-fns";
-import { toast } from "sonner";
 import { useTasks } from "@/hooks/useTasks";
 import { isTaskOverdue, subtaskProgress, taskDeadline, type Task } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
+import { taskSaveFailed } from "./task-save-failed";
 
 export function TaskSubtasks({ task, onOpen }: { task: Task; onOpen: (task: Task) => void }) {
-  const { tasks, addTask, updateTask } = useTasks();
+  const tasks = useTasks((s) => s.tasks);
+  const addTask = useTasks((s) => s.addTask);
+  const updateTask = useTasks((s) => s.updateTask);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   if (task.parentId != null || task.id == null) return null;
   const children = tasks.filter((child) => child.parentId === task.id && !child.deletedAt).sort((a, b) => a.order - b.order);
   const progress = subtaskProgress(tasks, task.id);
+  const setDone = (id: number, completedAt: Date | null) =>
+    void updateTask(id, { completedAt }).catch((error) =>
+      taskSaveFailed("the subtask", error, () => setDone(id, completedAt)),
+    );
   return (
     <section className="space-y-2" aria-label="Subtasks">
       <div className="flex items-center justify-between">
@@ -27,7 +33,7 @@ export function TaskSubtasks({ task, onOpen }: { task: Task; onOpen: (task: Task
           const due = taskDeadline(child);
           return <div key={child.id} className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-muted/50">
             <button type="button" role="checkbox" aria-checked={!!child.completedAt} aria-label={child.completedAt ? `Reopen ${child.title}` : `Complete ${child.title}`}
-              disabled={!!task.deletedAt} onClick={() => void updateTask(child.id!, { completedAt: child.completedAt ? null : new Date() }).catch(() => toast.error("Could not update subtask"))}
+              disabled={!!task.deletedAt} onClick={() => setDone(child.id!, child.completedAt ? null : new Date())}
               className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", child.completedAt ? "bg-primary text-primary-foreground ring-primary" : "ring-muted-foreground/40 hover:ring-primary")}>
               {child.completedAt && <Check className="size-3" />}
             </button>
@@ -42,7 +48,7 @@ export function TaskSubtasks({ task, onOpen }: { task: Task; onOpen: (task: Task
           if (!title.trim() || busy) return;
           setBusy(true);
           try { await addTask(title, { parentId: task.id }); setTitle(""); }
-          catch (error) { toast.error(error instanceof Error ? error.message : "Could not add subtask"); }
+          catch (error) { taskSaveFailed("the subtask", error, () => input.current?.form?.requestSubmit()); }
           finally { setBusy(false); input.current?.focus(); }
         }}>
           <input ref={input} value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Add a subtask" placeholder="Add a subtask"

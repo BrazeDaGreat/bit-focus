@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { toast } from "sonner";
+import { useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { useProjects, type Project } from "@/hooks/useProjects";
+import { saveFailed } from "@/lib/save-error";
 import { ProjectIconPicker } from "./ProjectIconPicker";
 
 const fieldClass =
@@ -18,7 +18,9 @@ export function ProjectEditor({
   onClose: () => void;
   onCreated: (id: number) => void;
 }) {
-  const { addProject, updateProject } = useProjects();
+  const addProject = useProjects((s) => s.addProject);
+  const updateProject = useProjects((s) => s.updateProject);
+  const form = useRef<HTMLFormElement>(null);
   const [title, setTitle] = useState(project?.title || "");
   const [notes, setNotes] = useState(project?.notes || "");
   const [icon, setIcon] = useState(project?.icon);
@@ -32,6 +34,7 @@ export function ProjectEditor({
       title={project ? "Edit project" : "New project"}
     >
       <form
+        ref={form}
         className="space-y-4"
         onSubmit={async (event) => {
           event.preventDefault();
@@ -55,13 +58,20 @@ export function ProjectEditor({
                   (p) => !previousIds.has(p.id) && p.title === title.trim(),
                 );
               if (created?.id) {
-                if (icon) await updateProject(created.id, { icon });
-                onCreated(created.id);
+                const id = created.id;
+                // The project exists now: a failed icon must not leave the form
+                // open, where submitting again would create a second one.
+                const saveIcon = () =>
+                  updateProject(id, { icon }).catch((error) =>
+                    saveFailed("the project icon", error, () => void saveIcon()),
+                  );
+                if (icon) await saveIcon();
+                onCreated(id);
               }
             }
             onClose();
-          } catch {
-            toast.error("Could not save project");
+          } catch (error) {
+            saveFailed("the project", error, () => form.current?.requestSubmit());
           } finally {
             setBusy(false);
           }

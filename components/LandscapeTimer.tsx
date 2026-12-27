@@ -35,7 +35,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { displaySeconds, usePomo } from "@/hooks/PomoContext";
+import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
 import { describeRing } from "@/lib/timerRing";
 import { cn, formatClock } from "@/lib/utils";
@@ -137,8 +137,7 @@ export default function LandscapeTimer({
 }: {
   onClose: () => void;
 }): JSX.Element | null {
-  const { state, start, pause, reset, extend } = usePomo();
-  const { goalMinutes } = useFocusGoal();
+  const { state, start, pause, reset, extend } = usePomoStatus();
   const [mounted, setMounted] = useState(false);
   const [drift, setDrift] = useState({ x: 0, y: 0 });
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
@@ -247,13 +246,9 @@ export default function LandscapeTimer({
 
   if (!mounted) return null;
 
-  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
+  const hasElapsed = state.isRunning || state.hasElapsed;
   const isBreak = state.mode === "pomodoro" && state.phase === "break";
-  const ring = describeRing(state, goalMinutes, hasElapsed);
-  const clock = formatClock(displaySeconds(state));
-  const label = state.isRunning ? ring.label : hasElapsed ? "Paused" : ring.label;
   const ink = inkFor(prefs.level);
-  const inkColor = TINTS[prefs.tint].color ?? ring.color;
   const update = (patch: Partial<Prefs>) => setPrefs((current) => ({ ...current, ...patch }));
   const touch = () => setActivity((n) => n + 1);
 
@@ -307,39 +302,7 @@ export default function LandscapeTimer({
       <div className="absolute top-1/2 left-1/2 flex h-dvh w-dvw -translate-x-1/2 -translate-y-1/2 flex-col portrait:h-dvw portrait:w-dvh portrait:rotate-90">
         {/* The clock gets whatever height the controls leave free. */}
         <div className="relative min-h-0 flex-1" style={{ containerType: "size" }}>
-          <div
-            className="flex size-full flex-col items-center justify-center transition-transform duration-[2000ms] ease-in-out motion-reduce:transition-none"
-            style={{
-              transform: `translate(${drift.x}px, ${drift.y}px)`,
-              opacity: ink,
-              color: inkColor,
-            }}
-          >
-            {prefs.showLabel && (
-              <span
-                className="flex items-center gap-2 text-[max(11px,2.6cqh)] font-medium uppercase tracking-[0.24em] transition-opacity duration-700"
-                style={{ opacity: state.isRunning ? 0.75 : 0.45 }}
-              >
-                {state.isRunning && (
-                  <span className="size-[0.55em] rounded-full bg-current motion-safe:animate-pulse" />
-                )}
-                {label}
-              </span>
-            )}
-
-            <span
-              role="timer"
-              aria-live="off"
-              className={cn(
-                "font-mono font-semibold leading-none tracking-tighter tabular-nums transition-opacity duration-500",
-                prefs.showLabel && "mt-[1.5cqh]",
-                !state.isRunning && "opacity-40"
-              )}
-              style={{ fontSize: SIZES[prefs.size].font[clock.length > 5 ? 0 : 1] }}
-            >
-              {clock}
-            </span>
-          </div>
+          <ClockFace prefs={prefs} drift={drift} ink={ink} />
 
           {hint && !panelOpen && (
             <p
@@ -439,10 +402,7 @@ export default function LandscapeTimer({
                     onClick={() => update({ tint })}
                     title={`${TINTS[tint].label} digits`}
                   >
-                    <span
-                      className="size-2.5 rounded-full"
-                      style={{ backgroundColor: TINTS[tint].color ?? ring.color }}
-                    />
+                    <TintSwatch tint={tint} />
                     {TINTS[tint].label}
                   </SegmentButton>
                 ))}
@@ -475,6 +435,80 @@ export default function LandscapeTimer({
     </div>,
     document.body
   );
+}
+
+// ── Clock ─────────────────────────────────────────────────────────────────────
+// The only parts that follow the running clock.
+
+function useRing() {
+  const { state } = usePomo();
+  const goalMinutes = useFocusGoal((s) => s.goalMinutes);
+  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
+  return { state, hasElapsed, ring: describeRing(state, goalMinutes, hasElapsed) };
+}
+
+function ClockFace({
+  prefs,
+  drift,
+  ink,
+}: {
+  prefs: Prefs;
+  drift: { x: number; y: number };
+  ink: number;
+}): JSX.Element {
+  const { state, hasElapsed, ring } = useRing();
+  const clock = formatClock(displaySeconds(state));
+  const label = state.isRunning ? ring.label : hasElapsed ? "Paused" : ring.label;
+
+  return (
+    <div
+      className="flex size-full flex-col items-center justify-center transition-transform duration-[2000ms] ease-in-out motion-reduce:transition-none"
+      style={{
+        transform: `translate(${drift.x}px, ${drift.y}px)`,
+        opacity: ink,
+        color: TINTS[prefs.tint].color ?? ring.color,
+      }}
+    >
+      {prefs.showLabel && (
+        <span
+          className="flex items-center gap-2 text-[max(11px,2.6cqh)] font-medium uppercase tracking-[0.24em] transition-opacity duration-700"
+          style={{ opacity: state.isRunning ? 0.75 : 0.45 }}
+        >
+          {state.isRunning && (
+            <span className="size-[0.55em] rounded-full bg-current motion-safe:animate-pulse" />
+          )}
+          {label}
+        </span>
+      )}
+
+      <span
+        role="timer"
+        aria-live="off"
+        className={cn(
+          "font-mono font-semibold leading-none tracking-tighter tabular-nums transition-opacity duration-500",
+          prefs.showLabel && "mt-[1.5cqh]",
+          !state.isRunning && "opacity-40"
+        )}
+        style={{ fontSize: SIZES[prefs.size].font[clock.length > 5 ? 0 : 1] }}
+      >
+        {clock}
+      </span>
+    </div>
+  );
+}
+
+/** The dot beside a colour choice; "Phase" takes the ring's current colour. */
+function TintSwatch({ tint }: { tint: Tint }): JSX.Element {
+  const color = TINTS[tint].color;
+  return color ? <Dot color={color} /> : <PhaseDot />;
+}
+
+function PhaseDot(): JSX.Element {
+  return <Dot color={useRing().ring.color} />;
+}
+
+function Dot({ color }: { color: string }): JSX.Element {
+  return <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />;
 }
 
 // ── OLED controls ─────────────────────────────────────────────────────────────

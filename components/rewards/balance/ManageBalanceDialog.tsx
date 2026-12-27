@@ -10,16 +10,18 @@
  * @since v0.25.0-beta
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { format } from "date-fns";
 import { Check, ChevronDown } from "lucide-react";
 import { create } from "zustand";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
+import LoadError from "@/components/LoadError";
 import { Gems } from "@/components/rewards/Gem";
 import { useRewards, useRewardsUi, selectBalance, type BalanceAction } from "@/hooks/useRewards";
 import { useRewardSettings } from "@/hooks/useRewardSettings";
 import { GEM, formatGems, loansOf, parseGems, type LoanStatus } from "@/lib/rewards";
+import { saveFailed } from "@/lib/save-error";
 import { cn } from "@/lib/utils";
 import { FIELD, MENU_ITEM, MENU_SURFACE, PRIMARY, QUIET } from "./shared";
 
@@ -76,7 +78,13 @@ export function ManageBalanceDialog() {
   const defaultInterest = useRewardSettings((s) => s.loanInterestPercent);
   const defaultRepay = useRewardSettings((s) => s.loanRepayPercent);
 
-  const open = action !== null;
+  const loaded = useRewards((s) => s.loaded);
+  const loadError = useRewards((s) => s.loadError);
+  const loadRewards = useRewards((s) => s.loadRewards);
+  const form = useRef<HTMLFormElement>(null);
+
+  // Waits for the ledger: before it is read, the balance would show as zero.
+  const open = action !== null && (loaded || !!loadError);
   const mode: BalanceAction = action ?? "add";
   const outstanding = useMemo(() => loansOf(ledger).filter((loan) => loan.outstanding > 0), [ledger]);
 
@@ -125,6 +133,9 @@ export function ManageBalanceDialog() {
       else if (mode === "throw") ok = await throwAway(amount, note.trim() || undefined);
       else if (mode === "loan") await takeLoan(amount, { interestPercent: interest, repayPercent: repayShare });
       else if (loan) ok = await repayLoan(loan.uid, amount);
+    } catch (error) {
+      ok = false;
+      saveFailed("the balance change", error, () => form.current?.requestSubmit());
     } finally {
       setBusy(false);
     }
@@ -139,13 +150,19 @@ export function ManageBalanceDialog() {
       onOpenChange={(next) => { if (!next) closeBalanceDialog(); }}
       title="Manage balance"
       description={
-        <span className="inline-flex items-center gap-1">
-          Balance <Gems amount={balance} className={cn("text-foreground", balance < 0 && "text-destructive")} />
-        </span>
+        loaded && (
+          <span className="inline-flex items-center gap-1">
+            Balance <Gems amount={balance} className={cn("text-foreground", balance < 0 && "text-destructive")} />
+          </span>
+        )
       }
       dialogContentClassName="sm:max-w-md"
     >
+      {!loaded ? (
+        <LoadError what="your balance" retry={loadRewards} />
+      ) : (
       <form
+        ref={form}
         className="flex flex-col gap-4 pt-1"
         onSubmit={(event) => {
           event.preventDefault();
@@ -312,6 +329,7 @@ export function ManageBalanceDialog() {
           </button>
         </div>
       </form>
+      )}
     </ResponsiveDialog>
   );
 }

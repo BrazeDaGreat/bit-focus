@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   addDays,
   addMinutes,
@@ -33,8 +34,8 @@ import type { TimeBlock } from "@/lib/db";
 import { taskDeadline, type Task } from "@/lib/tasks";
 import { expandTimeblocks, type TimeblockOccurrence } from "@/lib/timeblocks";
 import { getTagColor } from "@/lib/utils";
-import ManualSessionDialog from "@/app/focus/ManualSession";
-import { EditFocusSessionDialog } from "@/components/EditFocusSessionDialog";
+import LoadError from "@/components/LoadError";
+import { saveFailed } from "@/lib/save-error";
 import {
   CalendarHeader,
   useCalendarFilters,
@@ -43,11 +44,9 @@ import { CalendarGrid } from "@/components/calendar/calendar-grid";
 import { CalendarMenu, type CalendarMenuTarget } from "@/components/calendar/calendar-menu";
 import { MonthOverview } from "@/components/calendar/month-overview";
 import { PlanRail } from "@/components/calendar/plan-rail";
-import {
-  BlockEditor,
-  SeriesChoice,
-  type EditorTarget,
-} from "@/components/calendar/block-editor";
+import type { EditorTarget } from "@/components/calendar/block-editor";
+import { SeriesChoice } from "@/components/calendar/series-choice";
+import { CalendarSkeleton } from "@/components/calendar/calendar-skeleton";
 import { AnchoredPanel } from "@/components/calendar/anchored-panel";
 import { editCalendarOccurrence } from "@/components/calendar/occurrence-actions";
 import {
@@ -65,6 +64,23 @@ import {
   type ZoomLevel,
 } from "@/components/calendar/calendar-shared";
 
+// Editors open from a click, so their code waits for the pointer to arrive.
+const loadBlockEditor = () => import("@/components/calendar/block-editor");
+const BlockEditor = dynamic(() => loadBlockEditor().then((m) => m.BlockEditor), { ssr: false });
+const loadSessionEditor = () => import("@/components/EditFocusSessionDialog");
+const EditFocusSessionDialog = dynamic(
+  () => loadSessionEditor().then((m) => m.EditFocusSessionDialog),
+  { ssr: false },
+);
+const loadManualSession = () => import("@/app/focus/ManualSession");
+const ManualSessionDialog = dynamic(loadManualSession, { ssr: false });
+
+function preloadEditors() {
+  void loadBlockEditor();
+  void loadSessionEditor();
+  void loadManualSession();
+}
+
 interface PendingMove {
   occurrence: TimeblockOccurrence;
   updates: Partial<TimeBlock>;
@@ -74,17 +90,17 @@ interface PendingMove {
 function CalendarWorkspace() {
   const router = useRouter();
   const params = useSearchParams();
-  const { tasks, loadTasks } = useTasks();
-  const { projects, loadProjects } = useProjects();
-  const { savedTags } = useTag();
-  const { focusSessions, loadFocusSessions, loadingFocusSessions } = useFocus();
-  const {
-    timeblocks,
-    loadTimeblocks,
-    loadingTimeblocks,
-    addTimeblock,
-    removeOccurrence,
-  } = useTimeblocks();
+  const tasks = useTasks((s) => s.tasks);
+  const projects = useProjects((s) => s.projects);
+  const savedTags = useTag((s) => s.savedTags);
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
+  const sessionsFailed = useFocus((s) => s.loadError !== null && s.focusSessions.length === 0);
+  const timeblocks = useTimeblocks((s) => s.timeblocks);
+  const loadingTimeblocks = useTimeblocks((s) => s.loadingTimeblocks);
+  const blocksFailed = useTimeblocks((s) => s.loadError !== null && s.timeblocks.length === 0);
+  const addTimeblock = useTimeblocks((s) => s.addTimeblock);
+  const removeOccurrence = useTimeblocks((s) => s.removeOccurrence);
   const { now, current, next, startOccurrence } = useCurrentBlock();
   const {
     state: { pomodoroSettings },
@@ -163,11 +179,11 @@ function CalendarWorkspace() {
     return () => window.removeEventListener("pointerdown", beginGesture, true);
   }, [editor, pendingMove, manualOccurrence, selectedSession, menu, templatePanelOpen]);
   useEffect(() => {
-    void loadTasks();
-    void loadProjects();
-    void loadFocusSessions();
-    void loadTimeblocks();
-  }, [loadTasks, loadProjects, loadFocusSessions, loadTimeblocks]);
+    void useTasks.getState().ensureLoaded();
+    void useProjects.getState().ensureLoaded();
+    void useFocus.getState().ensureLoaded();
+    void useTimeblocks.getState().ensureLoaded();
+  }, []);
   useEffect(() => {
     if (queryDate) {
       const picked = parse(queryDate, "yyyy-MM-dd", new Date());
@@ -433,10 +449,14 @@ function CalendarWorkspace() {
           updates,
           point: { ...pointer.current },
         });
-      else
-        void editCalendarOccurrence(event.occurrence, updates, "this").catch(
-          () => toast.error("Could not move block"),
-        );
+      else {
+        const occurrence = event.occurrence;
+        const move = () =>
+          void editCalendarOccurrence(occurrence, updates, "this").catch(
+            (error) => saveFailed("the new time", error, move),
+          );
+        move();
+      }
     },
     [],
   );
@@ -450,8 +470,8 @@ function CalendarWorkspace() {
         scope,
       );
       setPendingMove(null);
-    } catch {
-      toast.error("Could not move block");
+    } catch (error) {
+      saveFailed("the new time", error);
     } finally {
       setMoving(false);
     }
@@ -503,8 +523,8 @@ function CalendarWorkspace() {
           },
         },
       });
-    } catch {
-      toast.error("Could not plan task");
+    } catch (error) {
+      saveFailed("the block", error, () => void planTask(task, droppedAt));
     }
   }
   function selectSlot(slot: SlotInfo) {
@@ -556,6 +576,7 @@ function CalendarWorkspace() {
 
   return (
     <div className="flex h-[calc(100dvh-4rem)] min-h-[560px] min-w-0 flex-col overflow-hidden"
+      onPointerEnter={preloadEditors}
       onContextMenu={(event) => {
         event.preventDefault();
         const target = contextTarget.current || { kind: "slot" as const, day: date, time: null };
@@ -584,6 +605,13 @@ function CalendarWorkspace() {
           }}><SlidersHorizontal className="size-4" /></button>}
         rail={rail}
       />
+      {blocksFailed && (
+        <LoadError what="your time blocks" retry={useTimeblocks.getState().loadTimeblocks} className="mx-3 mb-2 shrink-0 md:mx-5" />
+      )}
+      {/* The review rail says this on wider screens; phones keep the rail closed. */}
+      {sessionsFailed && (
+        <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} className="mx-3 mb-2 shrink-0 md:hidden" />
+      )}
       <div className="flex min-h-0 flex-1 gap-2">
         <aside
           aria-label="Plan and review"
@@ -594,6 +622,7 @@ function CalendarWorkspace() {
         {view === "month" ? <MonthOverview
           month={date}
           sessions={visibleSessions}
+          sessionsUnavailable={sessionsFailed}
           occurrences={events.flatMap((event) => event.occurrence ? [event.occurrence] : [])}
           deadlines={events.filter((event) => event.kind === "deadline")}
           tagColor={(tag) => getTagColor(savedTags, tag)[0]}
@@ -700,28 +729,22 @@ function CalendarWorkspace() {
           onClose={() => setManualOccurrence(null)}
         />
       )}
-      <EditFocusSessionDialog
-        session={selectedSession}
-        open={!!selectedSession}
-        onOpenChange={(open) => {
-          if (!open) setSelectedSession(null);
-        }}
-      />
+      {selectedSession && (
+        <EditFocusSessionDialog
+          session={selectedSession}
+          open
+          onOpenChange={(open) => {
+            if (!open) setSelectedSession(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 
 export default function CalendarPage() {
   return (
-    <Suspense
-      fallback={
-        <div
-          className="m-4 h-[80dvh] rounded-2xl bg-muted/40"
-          role="status"
-          aria-label="Loading calendar"
-        />
-      }
-    >
+    <Suspense fallback={<CalendarSkeleton />}>
       <CalendarWorkspace />
     </Suspense>
   );

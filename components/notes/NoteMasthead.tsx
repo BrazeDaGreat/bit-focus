@@ -47,6 +47,7 @@ import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { ProjectIconPicker } from "@/components/tasks/ProjectIconPicker";
 import { useNotes } from "@/hooks/useNotes";
 import { noteTitle, type Note, noteIcon } from "@/lib/notes";
+import { saveFailed } from "@/lib/save-error";
 import { cn } from "@/lib/utils";
 import { NoteTemplateSubmenu } from "./NoteTemplates";
 
@@ -267,6 +268,8 @@ export function NoteMasthead({
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<number | null>(null);
   const latest = useRef(title);
+  /** Set from a failed title save until one succeeds, so typing keeps it visible. */
+  const failed = useRef(false);
   const statusRef = useRef(onTitleStatus);
   useEffect(() => {
     statusRef.current = onTitleStatus;
@@ -279,11 +282,27 @@ export function NoteMasthead({
       .getState()
       .updateNote(id, { title: value })
       .then(() => {
+        failed.current = false;
         try { if (localStorage.getItem(draftKey) === value) localStorage.removeItem(draftKey); } catch { /* Private mode. */ }
         if (latest.current === value) statusRef.current("saved");
       })
-      .catch(() => statusRef.current("error"));
+      .catch((error) => {
+        failed.current = true;
+        statusRef.current("error");
+        saveFailed("the page title", error, retryTitle);
+      });
   };
+  // The draft is the newest typing, even after this page was closed and reopened.
+  const retryTitle = () => {
+    let draft: string | null = latest.current;
+    try { draft = localStorage.getItem(draftKey); } catch { /* Private mode. */ }
+    if (draft !== null) save(draft);
+  };
+  const saveIcon = (icon: string | undefined): void =>
+    void useNotes
+      .getState()
+      .updateNote(id, { icon })
+      .catch((error) => saveFailed("the page icon", error, () => saveIcon(icon)));
 
   useEffect(() => {
     if (readOnly) return;
@@ -309,7 +328,8 @@ export function NoteMasthead({
           .then(() => {
             try { if (localStorage.getItem(draftKey) === value) localStorage.removeItem(draftKey); } catch { /* Private mode. */ }
           })
-          .catch(() => undefined);
+          // The draft stays, and is committed when the page opens again.
+          .catch((error) => saveFailed("the page title", error));
       }
     },
     [id, draftKey],
@@ -359,7 +379,7 @@ export function NoteMasthead({
     setTitle(single);
     latest.current = single;
     try { localStorage.setItem(draftKey, single); } catch { /* Debounced IndexedDB save remains available. */ }
-    onTitleStatus("saving");
+    if (!failed.current) onTitleStatus("saving");
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => save(single), TITLE_DEBOUNCE_MS);
   };
@@ -375,12 +395,7 @@ export function NoteMasthead({
         <ProjectIconPicker
           value={note.icon}
           label="Change page icon"
-          onChange={(icon) =>
-            void useNotes
-              .getState()
-              .updateNote(id, { icon })
-              .catch(() => onTitleStatus("error"))
-          }
+          onChange={saveIcon}
           className="size-14 rounded-2xl text-foreground/80"
         >
           <ProjectIcon name={note.icon} className="size-7" />
@@ -388,12 +403,7 @@ export function NoteMasthead({
       ) : (
         <ProjectIconPicker
           label="Add page icon"
-          onChange={(icon) =>
-            void useNotes
-              .getState()
-              .updateNote(id, { icon })
-              .catch(() => onTitleStatus("error"))
-          }
+          onChange={saveIcon}
           className="-ml-2 flex h-8 w-auto items-center gap-1.5 rounded-lg bg-transparent px-2 text-xs font-medium"
         >
           <Plus className="size-3.5" />

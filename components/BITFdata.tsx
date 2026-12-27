@@ -1,4 +1,3 @@
-import SaveManager from "@/lib/SaveManager";
 import { type JSX, useEffect, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import {
@@ -46,7 +45,7 @@ export default function BITFdata(): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { prepareRestore, restoreDialog, busy } = useBackupRestore();
   const [isOpen, setIsOpen] = useState(false);
-  const { webhook } = useConfig();
+  const webhook = useConfig((s) => s.webhook);
   const isMobile = useIsMobile();
   const hasWebhook = webhook && webhook.trim().length > 0;
 
@@ -62,6 +61,7 @@ export default function BITFdata(): JSX.Element {
    */
   const handleExport = async (): Promise<void> => {
     try {
+      const { default: SaveManager } = await import("@/lib/SaveManager");
       await SaveManager.exportData({ includeAttachments: true });
       toast.success("Backup exported successfully!", { id: "backup-export" });
     } catch (err) {
@@ -125,6 +125,7 @@ export default function BITFdata(): JSX.Element {
       toast.info("Uploading BITF data to Discord...");
 
       // Get the exported data as JSON
+      const { default: SaveManager } = await import("@/lib/SaveManager");
       const data = await SaveManager.exportJSON({ includeAttachments: true });
 
       // Create a blob and file from the JSON data

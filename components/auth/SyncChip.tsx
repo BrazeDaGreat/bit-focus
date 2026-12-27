@@ -34,8 +34,13 @@ import {
  * @returns The indicator, or nothing when running without an account.
  */
 export default function SyncChip(): JSX.Element | null {
-  const { user } = useAuth();
-  const { status, phase, pending, syncedAt, progress, syncNow } = useSync();
+  const user = useAuth((s) => s.user);
+  const status = useSync((s) => s.status);
+  const phase = useSync((s) => s.phase);
+  const pending = useSync((s) => s.pending);
+  const syncedAt = useSync((s) => s.syncedAt);
+  const progress = useSync((s) => s.progress);
+  const syncNow = useSync((s) => s.syncNow);
 
   if (!user) return null;
 

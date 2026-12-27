@@ -43,6 +43,7 @@ import {
   type CalendarView,
   type ZoomLevel,
 } from "./calendar-shared";
+import { CalendarGridSkeleton } from "./calendar-skeleton";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "react-big-calendar/lib/addons/dragAndDrop/styles.css";
 
@@ -274,18 +275,7 @@ export function CalendarGrid({
       }}
     >
       {loading ? (
-        <div
-          className="h-full min-h-96 rounded-2xl bg-muted/40 p-4"
-          role="status"
-          aria-label="Loading calendar"
-        >
-          <div className="mb-4 h-16 rounded-xl bg-muted/60" />
-          <div className="grid h-3/4 grid-cols-7 gap-3">
-            {Array.from({ length: 7 }, (_, index) => (
-              <div key={index} className="rounded-xl bg-muted/40" />
-            ))}
-          </div>
-        </div>
+        <CalendarGridSkeleton />
       ) : (
         <DnDCalendar
           localizer={localizer}

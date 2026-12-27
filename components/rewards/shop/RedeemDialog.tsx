@@ -13,7 +13,10 @@ import { availableAgain } from "./RewardItemCard";
 import { PRIMARY, QUIET } from "./shop-menu";
 
 export function RedeemDialog({ item: originalItem, now, onClose }: { item: RewardItem; now: Date; onClose: () => void }) {
-  const { items, ledger, getTotalDiscount, discounts } = useRewards();
+  const items = useRewards((s) => s.items);
+  const ledger = useRewards((s) => s.ledger);
+  const getTotalDiscount = useRewards((s) => s.getTotalDiscount);
+  const discounts = useRewards((s) => s.discounts);
   const balance = useRewards(selectBalance);
   const debtCap = useRewardSettings(state => state.debtCap);
   const [busy, setBusy] = useState(false);

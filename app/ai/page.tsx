@@ -16,7 +16,8 @@
  * sent to the API route per request, never stored server-side.
  */
 
-import { useState, useEffect, useCallback, useMemo, type JSX } from "react";
+import { useState, useEffect, useCallback, type JSX } from "react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Plus, Settings, MessageSquare } from "lucide-react";
@@ -29,69 +30,72 @@ import { goalOf, priceOf, summarizeLedger } from "@/lib/rewards";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useTag } from "@/hooks/useTag";
-import { usePomo } from "@/hooks/PomoContext";
+import { usePomoStatus } from "@/hooks/PomoContext";
 import { DEFAULT_BASE_URL, isLocalEndpoint } from "@/lib/ai-models";
-import { type ContextInput } from "@/lib/ai-context";
+import type { ContextInput } from "@/lib/ai-context";
 import type { AIChat } from "@/lib/db";
-import { type UIMessage as Message } from "ai";
+import type { UIMessage as Message } from "ai";
 import { toast } from "sonner";
 import { History } from "@/components/ai/ChatHistory";
-import { Thread, EmptyThread, ThreadSkeleton } from "@/components/ai/ChatThread";
-import { SettingsDialog } from "@/components/ai/AISettingsDialog";
+import { EmptyThread, EmptyThreadSkeleton, ThreadSkeleton } from "@/components/ai/ChatStates";
+import LoadError from "@/components/LoadError";
+import { saveFailed } from "@/lib/save-error";
+
+// Neither is on screen at first paint.
+const loadThread = () => import("@/components/ai/ChatThread");
+const loadSettings = () => import("@/components/ai/AISettingsDialog");
+const Thread = dynamic(() => loadThread().then((m) => m.Thread), { ssr: false, loading: () => <ThreadSkeleton /> });
+const SettingsDialog = dynamic(() => loadSettings().then((m) => m.SettingsDialog), { ssr: false });
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function AIPage(): JSX.Element {
-  const {
-    chats,
-    aiConfig,
-    models,
-    loading,
-    loadChats,
-    loadAIConfig,
-    createChat,
-    deleteChat,
-    loadMessages,
-    toggleChatPinned,
-    updateChatTitle,
-    setChatContextSources,
-    restoreCachedModels,
-  } = useAIChat();
-  const { focusSessions, loadFocusSessions } = useFocus();
-  const { name, dob, loadConfig } = useConfig();
-  const { items: rewardsItems, ledger: rewardsLedger, ensureLoaded, getTotalDiscount } = useRewards();
-  const { rate, tagRates, debtCap } = useRewardSettings();
-  const { projects, loadProjects } = useProjects();
-  const { tasks, loadTasks } = useTasks();
-  const { state: timerState } = usePomo();
-  const { tag: activeTag } = useTag();
+  const chats = useAIChat((s) => s.chats);
+  const aiConfig = useAIChat((s) => s.aiConfig);
+  const models = useAIChat((s) => s.models);
+  const loading = useAIChat((s) => s.loading);
+  const chatsFailed = useAIChat((s) => !!s.loadError && !s.chats.length);
+  const configError = useAIChat((s) => s.configError);
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const name = useConfig((s) => s.name);
+  const dob = useConfig((s) => s.dob);
+  const rewardsItems = useRewards((s) => s.items);
+  const rewardsLedger = useRewards((s) => s.ledger);
+  const rewardDiscount = useRewards((s) => s.getTotalDiscount());
+  const rate = useRewardSettings((s) => s.rate);
+  const tagRates = useRewardSettings((s) => s.tagRates);
+  const debtCap = useRewardSettings((s) => s.debtCap);
+  const projects = useProjects((s) => s.projects);
+  const tasks = useTasks((s) => s.tasks);
+  const activeTag = useTag((s) => s.tag);
+  const { getTimer } = usePomoStatus();
 
   const [activeChat, setActiveChat] = useState<AIChat | null>(null);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
+  /** The chat whose messages could not be read. */
+  const [failedChat, setFailedChat] = useState<AIChat | null>(null);
   const [modelId, setModelId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Mounted on first open and kept, so it can animate closed.
+  const [settingsUsed, setSettingsUsed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
 
   useEffect(() => {
-    restoreCachedModels();
-    loadChats();
-    loadAIConfig();
-    loadFocusSessions();
-    loadConfig();
-    void ensureLoaded();
-    loadProjects();
-    loadTasks();
-  }, [
-    restoreCachedModels,
-    loadChats,
-    loadAIConfig,
-    loadFocusSessions,
-    loadConfig,
-    ensureLoaded,
-    loadProjects,
-    loadTasks,
-  ]);
+    const ai = useAIChat.getState();
+    ai.restoreCachedModels();
+    void ai.ensureLoaded();
+    // The store keeps the failure in `configError`, which is shown below.
+    void ai.loadAIConfig().catch(() => undefined);
+    void useFocus.getState().ensureLoaded();
+    void useConfig.getState().loadConfig();
+    void useRewards.getState().ensureLoaded();
+    void useProjects.getState().ensureLoaded();
+    void useTasks.getState().ensureLoaded();
+    // Fetch after first paint, so opening a chat does not wait.
+    void loadThread();
+    void loadSettings();
+  }, []);
 
   useEffect(() => {
     setModelId(aiConfig?.defaultModelId || "");
@@ -102,71 +106,104 @@ export default function AIPage(): JSX.Element {
     aiConfig?.apiKey || aiConfig?.groqApiKey || aiConfig?.googleApiKey || "";
   const configured = Boolean(modelId.trim() && baseUrl && (apiKey || isLocalEndpoint(baseUrl)));
 
-  const rewardDiscount = getTotalDiscount();
-  const contextInput: ContextInput = useMemo(
-    () => ({
+  /** Built when a message is sent or previewed, so the clock is read only then. */
+  const getContextInput = useCallback((): ContextInput => {
+    const now = new Date();
+    const goal = goalOf(rewardsItems);
+    const timer = getTimer();
+    return {
       name,
       dob,
-      rewards: (() => {
-        const now = new Date();
-        const goal = goalOf(rewardsItems);
-        return { summary: summarizeLedger(rewardsLedger, now), rate, tagRates, debtCap,
-          goal: goal ? { title: goal.title, price: priceOf(goal, rewardsLedger, rewardDiscount, now).final } : undefined };
-      })(),
+      rewards: {
+        summary: summarizeLedger(rewardsLedger, now), rate, tagRates, debtCap,
+        goal: goal ? { title: goal.title, price: priceOf(goal, rewardsLedger, rewardDiscount, now).final } : undefined,
+      },
       focusSessions,
       projects,
       tasks,
       timer: {
-        mode: timerState.mode,
-        phase: timerState.phase,
-        isRunning: timerState.isRunning,
-        elapsedSeconds: timerState.elapsedSeconds,
-        currentTag: timerState.task?.tag || activeTag || "",
+        mode: timer.mode,
+        phase: timer.phase,
+        isRunning: timer.isRunning,
+        elapsedSeconds: timer.elapsedSeconds,
+        currentTag: timer.task?.tag || activeTag || "",
       },
-    }),
-    [
-      name,
-      dob,
-      rewardsItems, rewardsLedger, rate, tagRates, debtCap, rewardDiscount,
-      focusSessions,
-      projects,
-      tasks,
-      timerState,
-      activeTag,
-    ]
-  );
+    };
+  }, [
+    name,
+    dob,
+    rewardsItems, rewardsLedger, rate, tagRates, debtCap, rewardDiscount,
+    focusSessions,
+    projects,
+    tasks,
+    getTimer,
+    activeTag,
+  ]);
+
+  const openSettings = useCallback(() => {
+    setHistoryOpen(false);
+    setSettingsUsed(true);
+    setSettingsOpen(true);
+  }, []);
 
   const openChat = useCallback(
     async (chat: AIChat) => {
       setLoadingMessages(true);
-      const msgs = await loadMessages(chat.id);
-      setActiveMessages(msgs);
-      setActiveChat(chat);
-      setModelId(chat.modelId || aiConfig?.defaultModelId || "");
-      setLoadingMessages(false);
-      setHistoryOpen(false);
-    },
-    [loadMessages, aiConfig?.defaultModelId]
-  );
-
-  const startChat = useCallback(async () => {
-    const chat = await createChat(modelId);
-    setActiveMessages([]);
-    setActiveChat(chat);
-    setHistoryOpen(false);
-  }, [createChat, modelId]);
-
-  const removeChat = useCallback(
-    async (chatId: string) => {
-      await deleteChat(chatId);
-      if (activeChat?.id === chatId) {
-        setActiveChat(null);
-        setActiveMessages([]);
+      try {
+        const msgs = await useAIChat.getState().loadMessages(chat.id);
+        setActiveMessages(msgs);
+        setActiveChat(chat);
+        setFailedChat(null);
+        setModelId(chat.modelId || useAIChat.getState().aiConfig?.defaultModelId || "");
+      } catch (error) {
+        console.error("Failed to load chat:", error);
+        setFailedChat(chat);
+      } finally {
+        setLoadingMessages(false);
+        setHistoryOpen(false);
       }
-      toast.success("Chat deleted");
     },
-    [deleteChat, activeChat]
+    []
   );
+
+  const startChat = useCallback(async function start(): Promise<void> {
+    try {
+      const chat = await useAIChat.getState().createChat(modelId);
+      setActiveMessages([]);
+      setActiveChat(chat);
+      setFailedChat(null);
+      setHistoryOpen(false);
+    } catch (error) {
+      saveFailed("the new chat", error, () => void start());
+    }
+  }, [modelId]);
+
+  const removeChat = useCallback(async function remove(chatId: string): Promise<void> {
+    try {
+      await useAIChat.getState().deleteChat(chatId);
+    } catch (error) {
+      saveFailed("the change", error, () => void remove(chatId));
+      return;
+    }
+    setActiveChat((current) => (current?.id === chatId ? null : current));
+    setFailedChat((current) => (current?.id === chatId ? null : current));
+    toast.success("Chat deleted");
+  }, []);
+
+  const togglePin = useCallback(function pin(chatId: string): void {
+    void useAIChat.getState().toggleChatPinned(chatId)
+      .catch((error) => saveFailed("the change", error, () => pin(chatId)));
+  }, []);
+
+  const renameChat = useCallback(function rename(chatId: string, title: string): void {
+    void useAIChat.getState().updateChatTitle(chatId, title)
+      .catch((error) => saveFailed("the chat name", error, () => rename(chatId, title)));
+  }, []);
+
+  const saveContext = useCallback(function save(chatId: string, sources: string[]): void {
+    void useAIChat.getState().setChatContextSources(chatId, sources)
+      .catch((error) => saveFailed("the attached context", error, () => save(chatId, sources)));
+  }, []);
 
   const history = (
     <History
@@ -176,12 +213,10 @@ export default function AIPage(): JSX.Element {
       onSelect={openChat}
       onDelete={removeChat}
       onNew={startChat}
-      onTogglePin={toggleChatPinned}
-      onRename={updateChatTitle}
-      onOpenSettings={() => {
-        setHistoryOpen(false);
-        setSettingsOpen(true);
-      }}
+      onTogglePin={togglePin}
+      onRename={renameChat}
+      onOpenSettings={openSettings}
+      failed={chatsFailed}
     />
   );
 
@@ -228,19 +263,31 @@ export default function AIPage(): JSX.Element {
             variant="ghost"
             size="icon"
             className="size-9 rounded-lg"
-            onClick={() => setSettingsOpen(true)}
+            onClick={openSettings}
             aria-label="AI settings"
           >
             <Settings className="size-4" />
           </Button>
         </div>
 
-        {!activeChat ? (
-          <EmptyThread
-            configured={configured}
-            onNew={startChat}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+        {failedChat ? (
+          <div className="flex flex-1 items-center justify-center p-6">
+            <LoadError className="w-full max-w-md" what="this chat" retry={() => openChat(failedChat)} />
+          </div>
+        ) : !activeChat ? (
+          aiConfig ? (
+            <EmptyThread
+              configured={configured}
+              onNew={startChat}
+              onOpenSettings={openSettings}
+            />
+          ) : configError ? (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <LoadError className="w-full max-w-md" what="your AI settings" retry={() => useAIChat.getState().loadAIConfig()} />
+            </div>
+          ) : (
+            <EmptyThreadSkeleton />
+          )
         ) : loadingMessages ? (
           <ThreadSkeleton />
         ) : (
@@ -255,19 +302,21 @@ export default function AIPage(): JSX.Element {
             apiKey={apiKey}
             configured={configured}
             customPrompt={aiConfig?.customPrompt || ""}
-            contextInput={contextInput}
+            getContextInput={getContextInput}
             onBranch={openChat}
-            onSaveContext={setChatContextSources}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onSaveContext={saveContext}
+            onOpenSettings={openSettings}
           />
         )}
       </div>
 
-      <SettingsDialog
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        contextInput={contextInput}
-      />
+      {settingsUsed && (
+        <SettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          getContextInput={getContextInput}
+        />
+      )}
     </div>
   );
 }

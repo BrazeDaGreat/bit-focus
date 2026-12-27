@@ -71,8 +71,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export default function GlobalShortcuts(): JSX.Element {
   const router = useRouter();
   const { start, pause, reset, extend, state } = usePomoStatus();
-  const { featureToggles } = useConfig();
-  const { setHelpOpen } = useShortcutsDialog();
+  const featureToggles = useConfig((s) => s.featureToggles);
+  const setHelpOpen = useShortcutsDialog((s) => s.setHelpOpen);
 
   // Mount the palette the first time it opens, then keep it mounted so it
   // keeps its state and its close animation.
@@ -196,7 +196,8 @@ const ShortcutsDialog = memo(function ShortcutsDialog({
 }: {
   shortcuts: ShortcutDef[];
 }): JSX.Element {
-  const { helpOpen, setHelpOpen } = useShortcutsDialog();
+  const helpOpen = useShortcutsDialog((s) => s.helpOpen);
+  const setHelpOpen = useShortcutsDialog((s) => s.setHelpOpen);
 
   const renderCategory = (category: ShortcutCategory) => {
     const group = shortcuts.filter((s) => s.category === category);

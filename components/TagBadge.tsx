@@ -10,13 +10,12 @@ interface TagBadgeProps {
 }
 
 export default function TagBadge(props: TagBadgeProps) {
-  const { savedTags } = useTag()
   const { tag } = props;
+  const savedColor = useTag((s) => s.savedTags.find(c => c.t === tag)?.c)
   if (!tag) return <span className="text-xs text-muted-foreground">Untagged</span>;
   let color = stringToHexColor(tag, 0.6);
-  const isSaved = savedTags.find(c => c.t === tag)
-  if (isSaved) {
-    color = [isSaved.c, whiteText(isSaved.c)]
+  if (savedColor !== undefined) {
+    color = [savedColor, whiteText(savedColor)]
   }
 
   if (props.deletable) {

@@ -17,6 +17,7 @@ import { plainTaskNotesHTML, type Task } from "@/lib/tasks";
 import type { TaskAttachmentsState } from "@/hooks/useAttachments";
 import { cn } from "@/lib/utils";
 import { createTaskNotesDraft } from "@/lib/task-notes-drafts";
+import { saveFailed } from "@/lib/save-error";
 import { TaskAttachments } from "./TaskAttachments";
 
 /** Persistent HTML contains the UID only. Object URLs exist solely in the node view. */
@@ -193,7 +194,7 @@ function TaskNotesSession({ task, files, onSave, readOnly = false }: TaskNotesEd
         for (const attachment of attachments.filter((row) => row.type.startsWith("image/")))
           editor.chain().focus().insertContent({ type: "image", attrs: { attachment: attachment.uid, alt: attachment.name } }).run();
       }
-    } catch { toast.error("Could not attach files"); }
+    } catch (error) { saveFailed("the attachment", error, () => void attachRef.current(selected)); }
   };
   attachRef.current = attach;
   const commands: { label: string; Icon: typeof Bold; active: boolean; run: (editor: Editor) => void }[] = [

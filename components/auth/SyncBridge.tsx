@@ -30,8 +30,12 @@ import { refreshStores } from "@/lib/sync/refresh";
  * Renders nothing. All of its work happens in effects.
  */
 export default function SyncBridge(): null {
-  const { user, ready, init } = useAuth();
-  const { userId, attach, detach } = useSync();
+  const user = useAuth((s) => s.user);
+  const ready = useAuth((s) => s.ready);
+  const init = useAuth((s) => s.init);
+  const userId = useSync((s) => s.userId);
+  const attach = useSync((s) => s.attach);
+  const detach = useSync((s) => s.detach);
 
   useEffect(() => {
     init();

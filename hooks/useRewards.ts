@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import db from "@/lib/db";
 import type { RewardItem, RewardTransaction, RewardTxKind, SpecialDiscount } from "@/lib/db";
 import { mintUid } from "@/lib/sync/tracker";
+import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 import { sendMessage } from "@/lib/webhook";
 import { useConfig } from "@/hooks/useConfig";
 import type { FocusSession } from "@/hooks/useFocus";
@@ -68,13 +69,16 @@ interface RewardsState {
   discounts: SpecialDiscount[];
   /** Every balance change, oldest first. */
   ledger: RewardTransaction[];
+  /** True while the first load runs. A later refresh never sets it again. */
   loading: boolean;
   /** True once the first load finished. */
   loaded: boolean;
+  /** Why the last load failed. Data already held stays in place. */
+  loadError: string | null;
 
   /** Read items, discounts and the ledger, migrating older data first. */
   loadRewards: () => Promise<void>;
-  /** Load once if nothing is loaded yet. */
+  /** Load when nothing is held yet, or the stored data changed. Use this on page visits. */
   ensureLoaded: () => Promise<void>;
 
   // Items
@@ -216,9 +220,26 @@ async function writeEarnings(
   return rows;
 }
 
-let loadInFlight: Promise<void> | null = null;
-
 export const useRewards = create<RewardsState>((set, get) => {
+  const loader = createStoreLoader(
+    ["rewards", "discounts", "reward_ledger"],
+    async () => {
+      if (!get().loaded) set({ loading: true });
+      await migrateLegacyBalance();
+      const items = await db.rewards.toArray();
+      const upgraded = items.map(upgradeItem).filter((item): item is RewardItem => item !== null);
+      if (upgraded.length > 0) await db.rewards.bulkPut(upgraded);
+      const byId = new Map(upgraded.map((item) => [item.id, item]));
+      const [discounts, ledger] = await Promise.all([db.discounts.toArray(), db.rewardLedger.toArray()]);
+      return { items: items.map((item) => byId.get(item.id) ?? item), discounts, ledger: ledger.sort(byTime) };
+    },
+    (rows) => set({ ...rows, loading: false, loaded: true, loadError: null }),
+    (error) => {
+      console.error("Failed to load rewards:", error);
+      set({ loading: false, loadError: loadErrorMessage(error) });
+    }
+  );
+
   /** Write rows, add them to state, and offer to undo them. */
   async function record(rows: RewardTransaction[], message?: string): Promise<void> {
     await db.rewardLedger.bulkAdd(rows);
@@ -257,37 +278,11 @@ export const useRewards = create<RewardsState>((set, get) => {
     ledger: [],
     loading: false,
     loaded: false,
+    loadError: null,
 
-    loadRewards: async () => {
-      set({ loading: true });
-      try {
-        await migrateLegacyBalance();
-        const items = await db.rewards.toArray();
-        const upgraded = items.map(upgradeItem).filter((item): item is RewardItem => item !== null);
-        if (upgraded.length > 0) await db.rewards.bulkPut(upgraded);
-        const byId = new Map(upgraded.map((item) => [item.id, item]));
-        const [discounts, ledger] = await Promise.all([db.discounts.toArray(), db.rewardLedger.toArray()]);
-        set({
-          items: items.map((item) => byId.get(item.id) ?? item),
-          discounts,
-          ledger: ledger.sort(byTime),
-          loading: false,
-          loaded: true,
-        });
-      } catch (error) {
-        console.error("Failed to load rewards:", error);
-        toast.error("Couldn't load rewards.");
-        set({ loading: false });
-      }
-    },
+    loadRewards: () => loader.load(),
 
-    ensureLoaded: async () => {
-      if (get().loaded) return;
-      loadInFlight ??= get().loadRewards().finally(() => {
-        loadInFlight = null;
-      });
-      await loadInFlight;
-    },
+    ensureLoaded: () => loader.ensure(),
 
     addItem: async (input) => {
       try {
@@ -370,12 +365,13 @@ export const useRewards = create<RewardsState>((set, get) => {
       const name = to.trim();
       const { categories, replaceCategory } = useRewardSettings.getState();
       if (!name || (name !== from && categories.some((c) => c.toLowerCase() === name.toLowerCase()))) return false;
-      replaceCategory(from, name);
       const moved = get().items.filter((item) => item.category === from);
       const updatedAt = new Date();
       await db.transaction("rw", db.rewards, async () => {
         for (const item of moved) await db.rewards.update(item.id!, { category: name, updatedAt });
       });
+      // After the write, so a failed one can simply be tried again.
+      replaceCategory(from, name);
       set((state) => ({
         items: state.items.map((item) => (item.category === from ? { ...item, category: name, updatedAt } : item)),
       }));
@@ -383,12 +379,12 @@ export const useRewards = create<RewardsState>((set, get) => {
     },
 
     deleteCategory: async (name) => {
-      useRewardSettings.getState().removeCategory(name);
       const moved = get().items.filter((item) => item.category === name);
       const updatedAt = new Date();
       await db.transaction("rw", db.rewards, async () => {
         for (const item of moved) await db.rewards.update(item.id!, { category: undefined, updatedAt });
       });
+      useRewardSettings.getState().removeCategory(name);
       set((state) => ({
         items: state.items.map((item) => (item.category === name ? { ...item, category: undefined, updatedAt } : item)),
       }));

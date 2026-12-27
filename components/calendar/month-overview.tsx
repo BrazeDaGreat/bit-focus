@@ -26,6 +26,7 @@ function focusLabel(seconds: number) {
 export function MonthOverview({
   month,
   sessions,
+  sessionsUnavailable,
   occurrences,
   deadlines,
   tagColor,
@@ -187,11 +188,16 @@ export function MonthOverview({
             const inMonth = isSameMonth(day, month);
             const isToday = isSameDay(day, today);
             const details = [
-              seconds > 0 ? `${focusLabel(seconds)} focused` : "No focus recorded",
+              ...(seconds > 0
+                ? [`${focusLabel(seconds)} focused`]
+                : sessionsUnavailable
+                  ? []
+                  : ["No focus recorded"]),
               ...(planned > 0 ? [`${planned} planned`] : []),
               ...(due.length > 0 ? [`${due.length} due`] : []),
             ];
-            const label = `${format(day, "EEEE, MMMM d, yyyy")}: ${details.join(", ")}`;
+            const date = format(day, "EEEE, MMMM d, yyyy");
+            const label = details.length ? `${date}: ${details.join(", ")}` : date;
             return (
               <button
                 key={dayKey(day)}

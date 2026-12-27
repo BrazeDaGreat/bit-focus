@@ -21,19 +21,25 @@ import Link from "next/link";
 import { FaTableCellsLarge } from "react-icons/fa6";
 import { useNavItems } from "@/components/AppSidebar";
 import { useSidebar } from "@/components/ui/sidebar";
-import { displaySeconds, usePomo } from "@/hooks/PomoContext";
+import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
 import { cn, formatClock } from "@/lib/utils";
 
 /** Height of the tab row; content reserves this plus the safe area. */
 export const DOCK_SPACER_CLASS =
   "h-[calc(4rem+env(safe-area-inset-bottom))] shrink-0 md:hidden";
 
+/** The only part of the dock that re-renders every second. */
+function DockClock(): string {
+  const { state } = usePomo();
+  return formatClock(displaySeconds(state));
+}
+
 export default function MobileDock(): JSX.Element {
   const { dock, overflow, isActive } = useNavItems();
   const { openMobile, setOpenMobile } = useSidebar();
-  const { state } = usePomo();
+  const { state } = usePomoStatus();
 
-  const timerActive = state.isRunning || state.elapsedSeconds > 0;
+  const timerActive = state.isRunning || state.hasElapsed;
   const moreActive = openMobile || overflow.some((item) => isActive(item.url));
 
   const tabClass =
@@ -94,7 +100,7 @@ export default function MobileDock(): JSX.Element {
                     live && "font-mono font-semibold tabular-nums tracking-tight text-foreground"
                   )}
                 >
-                  {live ? formatClock(displaySeconds(state)) : item.title}
+                  {live ? <DockClock /> : item.title}
                 </span>
               </Link>
             </li>

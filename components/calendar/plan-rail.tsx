@@ -18,6 +18,10 @@ import {
 import { toast } from "sonner";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
 import { useProjects } from "@/hooks/useProjects";
+import { useTasks } from "@/hooks/useTasks";
+import { useFocus } from "@/hooks/useFocus";
+import LoadError from "@/components/LoadError";
+import { saveFailed } from "@/lib/save-error";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { taskDeadline, type Task } from "@/lib/tasks";
 import { dayKey } from "@/lib/timeblocks";
@@ -144,10 +148,28 @@ export function PlanRail({
   const [query, setQuery] = useState("");
   const [shifting, setShifting] = useState(false);
   const shiftRestOfDay = useTimeblocks((state) => state.shiftRestOfDay);
+  const tasksFailed = useTasks((state) => state.error !== null && state.tasks.length === 0);
+  const sessionsFailed = useFocus((state) => state.loadError !== null && state.focusSessions.length === 0);
   const unscheduled = tasks.filter((task) => !plannedTasks.has(task.uid || ""));
   const filtered = unscheduled.filter((task) =>
     task.title.toLowerCase().includes(query.toLowerCase()),
   );
+  async function shift(minutes: number) {
+    setShifting(true);
+    try {
+      const count = await shiftRestOfDay(minutes);
+      toast.success(
+        `${count} ${count === 1 ? "block" : "blocks"} shifted ${minutes < 0 ? "earlier" : "later"}`,
+        {
+          description: `${Math.abs(minutes)} minutes · today only`,
+        },
+      );
+    } catch (error) {
+      saveFailed("the new times", error, () => void shift(minutes));
+    } finally {
+      setShifting(false);
+    }
+  }
   return (
     <div className="space-y-6">
       <Zone>Plan</Zone>
@@ -155,9 +177,11 @@ export function PlanRail({
       <section className="space-y-3" aria-label="Unscheduled tasks">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">Unscheduled</h3>
-          <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            {unscheduled.length}
-          </span>
+          {!tasksFailed && (
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {unscheduled.length}
+            </span>
+          )}
         </div>
         {unscheduled.length > 6 && (
           <input
@@ -219,7 +243,9 @@ export function PlanRail({
             </div>
             );
           })}
-          {!filtered.length && (
+          {tasksFailed ? (
+            <LoadError what="your tasks" retry={useTasks.getState().loadTasks} />
+          ) : !filtered.length && (
             <div className="rounded-xl bg-muted/40 p-3">
               <p className="text-sm font-medium">
                 {query ? "No matching tasks" : "No unscheduled tasks"}
@@ -248,22 +274,7 @@ export function PlanRail({
                   CONTROL,
                   "px-2 font-mono tabular-nums text-muted-foreground hover:bg-muted/60",
                 )}
-                onClick={async () => {
-                  setShifting(true);
-                  try {
-                    const count = await shiftRestOfDay(minutes);
-                    toast.success(
-                      `${count} ${count === 1 ? "block" : "blocks"} shifted ${minutes < 0 ? "earlier" : "later"}`,
-                      {
-                        description: `${Math.abs(minutes)} minutes · today only`,
-                      },
-                    );
-                  } catch {
-                    toast.error("Could not shift today’s blocks");
-                  } finally {
-                    setShifting(false);
-                  }
-                }}
+                onClick={() => void shift(minutes)}
               >
                 {minutes === 60
                   ? "+1h"
@@ -275,49 +286,55 @@ export function PlanRail({
       )}
       <Zone>Review</Zone>
       <section aria-label="Focus review" className="space-y-4">
-        <div>
-          <p className="mb-2 text-xs text-muted-foreground">
-            Focus this{" "}
-            {view === "day" ? "day" : view === "week" ? "week" : "month"}
-          </p>
-          <p className="font-mono text-4xl font-semibold tracking-tight tabular-nums">
-            {durationLabel(review.total)}
-          </p>
-          <p className="mt-2 text-xs text-muted-foreground">
-            <span className="font-mono tabular-nums">{review.count}</span>{" "}
-            sessions ·{" "}
-            <span className="font-mono tabular-nums">
-              {durationLabel(review.count ? review.total / review.count : 0)}
-            </span>{" "}
-            avg
-          </p>
-        </div>
-        {review.tags.map(({ tag, minutes, color }) => (
-          <div key={tag} className="space-y-1.5">
-            <div className="flex justify-between gap-2 text-xs">
-              <span className="truncate">{tag || "Untagged"}</span>
-              <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
-                {durationLabel(minutes)}
-              </span>
+        {sessionsFailed ? (
+          <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} />
+        ) : (
+          <>
+            <div>
+              <p className="mb-2 text-xs text-muted-foreground">
+                Focus this{" "}
+                {view === "day" ? "day" : view === "week" ? "week" : "month"}
+              </p>
+              <p className="font-mono text-4xl font-semibold tracking-tight tabular-nums">
+                {durationLabel(review.total)}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                <span className="font-mono tabular-nums">{review.count}</span>{" "}
+                sessions ·{" "}
+                <span className="font-mono tabular-nums">
+                  {durationLabel(review.count ? review.total / review.count : 0)}
+                </span>{" "}
+                avg
+              </p>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted/60">
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${review.total ? (minutes / review.total) * 100 : 0}%`,
-                  background: color,
-                }}
-              />
-            </div>
-          </div>
-        ))}
-        {!review.count && (
-          <div className="rounded-xl bg-muted/40 p-3">
-            <p className="text-sm font-medium">A fresh stretch of time</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Completed focus sessions will appear here.
-            </p>
-          </div>
+            {review.tags.map(({ tag, minutes, color }) => (
+              <div key={tag} className="space-y-1.5">
+                <div className="flex justify-between gap-2 text-xs">
+                  <span className="truncate">{tag || "Untagged"}</span>
+                  <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                    {durationLabel(minutes)}
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted/60">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${review.total ? (minutes / review.total) * 100 : 0}%`,
+                      background: color,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+            {!review.count && (
+              <div className="rounded-xl bg-muted/40 p-3">
+                <p className="text-sm font-medium">A fresh stretch of time</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Completed focus sessions will appear here.
+                </p>
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>

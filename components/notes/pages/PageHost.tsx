@@ -89,7 +89,8 @@ export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChang
         const content = pending.current;
         pending.current = null;
         if (content === saved.current) { clearDraft(draftKey, content); continue; }
-        reportStatus("saving");
+        // A failed save stays on screen until one succeeds.
+        if (status.current !== "error") reportStatus("saving");
         try {
           if (currentNote.current.id == null) throw new Error("Page is not stored yet");
           await useNotes.getState().saveContent(currentNote.current.id, content);
@@ -116,7 +117,7 @@ export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChang
     setData(value);
     pending.current = serializePage(value);
     try { localStorage.setItem(draftKey, pending.current); } catch { /* Autosave still works when storage is full. */ }
-    reportStatus("saving");
+    if (status.current !== "error") reportStatus("saving");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void flush(); }, 600);
   }, [draftKey, flush, locked, reportStatus]);

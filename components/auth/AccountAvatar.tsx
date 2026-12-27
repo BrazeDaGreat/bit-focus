@@ -31,7 +31,7 @@ export default function AccountAvatar({
   seed: string;
   className?: string;
 }): JSX.Element {
-  const { user } = useAuth();
+  const user = useAuth((s) => s.user);
   const preferred = resolveAvatarUrl(user, seed);
   const generated = resolveAvatarUrl(null, user?.name || seed);
 

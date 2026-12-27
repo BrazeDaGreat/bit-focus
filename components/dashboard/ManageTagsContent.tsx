@@ -12,7 +12,9 @@ import { formatGoalMinutes, parseGoalDuration, useTagGoals } from "@/hooks/useTa
 const DEFAULT_TAG_COLOR = "#3b82f6";
 
 export default function ManageTagsContent(): JSX.Element {
-  const { savedTags, addSavedTag, removeSavedTag } = useTag();
+  const savedTags = useTag((s) => s.savedTags);
+  const addSavedTag = useTag((s) => s.addSavedTag);
+  const removeSavedTag = useTag((s) => s.removeSavedTag);
   const goals = useTagGoals((s) => s.goals);
   const removeGoal = useTagGoals((s) => s.removeGoal);
   const [removing, setRemoving] = useState<string | null>(null);

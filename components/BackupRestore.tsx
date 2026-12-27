@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import SaveManager, { type ExportedData } from "@/lib/SaveManager";
-import { backupPreview } from "@/lib/backup-validation";
+import type { ExportedData } from "@/lib/SaveManager";
+import type { backupPreview } from "@/lib/backup-validation";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -26,6 +26,10 @@ export function useBackupRestore() {
     setBusy(true);
     setPending(null);
     try {
+      const [{ default: SaveManager }, { backupPreview }] = await Promise.all([
+        import("@/lib/SaveManager"),
+        import("@/lib/backup-validation"),
+      ]);
       const data = await SaveManager.readBackup(file);
       setPending({ data, preview: backupPreview(data) });
     } catch {
@@ -41,6 +45,7 @@ export function useBackupRestore() {
     locked.current = true;
     setBusy(true);
     try {
+      const { default: SaveManager } = await import("@/lib/SaveManager");
       await SaveManager.importJSON(pending.data);
       setPending(null);
       toast.success("Backup restored. Reloading to apply it…");

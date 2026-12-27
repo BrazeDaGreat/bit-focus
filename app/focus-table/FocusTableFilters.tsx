@@ -26,7 +26,7 @@ import { useTag } from "@/hooks/useTag";
 import type { FocusSession } from "@/hooks/useFocus";
 import { cn } from "@/lib/utils";
 import { FaChevronDown, FaMagnifyingGlass, FaXmark } from "react-icons/fa6";
-import dayjs from "dayjs";
+import { format, isSameDay } from "date-fns";
 import {
   isFilterActive,
   type FocusTableFiltersState,
@@ -69,7 +69,7 @@ export default function FocusTableFilters({
   setFilters,
   clearFilters,
 }: FocusTableFiltersProps): JSX.Element {
-  const { savedTags } = useTag();
+  const savedTags = useTag((s) => s.savedTags);
 
   // Union of saved tags and every tag actually present in the data
   const allTags = useMemo(() => {
@@ -88,11 +88,12 @@ export default function FocusTableFilters({
 
   const dateLabel = filters.dateRange?.from
     ? filters.dateRange.to &&
-      !dayjs(filters.dateRange.to).isSame(filters.dateRange.from, "day")
-      ? `${dayjs(filters.dateRange.from).format("MMM D")} – ${dayjs(
-          filters.dateRange.to
-        ).format("MMM D")}`
-      : dayjs(filters.dateRange.from).format("MMM D, YYYY")
+      !isSameDay(filters.dateRange.to, filters.dateRange.from)
+      ? `${format(filters.dateRange.from, "MMM d")} – ${format(
+          filters.dateRange.to,
+          "MMM d"
+        )}`
+      : format(filters.dateRange.from, "MMM d, yyyy")
     : "Date";
 
   const durationLabel =

@@ -10,7 +10,7 @@
  * This lists every file in `.next/static` and writes `public/sw-precache.js`,
  * which `public/sw.js` loads with `importScripts`. The build id goes in too, so
  * each deploy changes the file, the browser installs the new worker, and the
- * new build's files are cached before the old ones are dropped.
+ * new build's files are cached while the old worker keeps serving open tabs.
  */
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";

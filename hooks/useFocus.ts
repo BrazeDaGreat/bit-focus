@@ -40,6 +40,7 @@
 import { create } from "zustand";
 import db from "@/lib/db";
 import { mintUid } from "@/lib/sync/tracker";
+import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 import { useRewards } from "@/hooks/useRewards";
 
 /**
@@ -81,8 +82,10 @@ function byStartDesc(a: FocusSession, b: FocusSession): number {
 interface FocusState {
   /** Array of all focus sessions in reverse chronological order */
   focusSessions: FocusSession[];
-  /** Loading state indicator for UI feedback */
+  /** True until the first load settles. A later refresh never sets it again. */
   loadingFocusSessions: boolean;
+  /** Why the last load failed. Sessions already held stay in place. */
+  loadError: string | null;
   /** Function to create a new focus session; resolves with the new id */
   addFocusSession: (
     tag: string,
@@ -100,8 +103,10 @@ interface FocusState {
   addFocusSessionsOnce: (
     rows: (Omit<FocusSession, "id" | "uid"> & { uid: string })[]
   ) => Promise<number>;
-  /** Function to load all focus sessions from database */
+  /** Re-read every session from the database */
   loadFocusSessions: () => Promise<void>;
+  /** Load when nothing is held yet, or the stored sessions changed. Use this on page visits. */
+  ensureLoaded: () => Promise<void>;
   /** Function to delete a focus session by ID; resolves with the removed row */
   removeFocusSession: (id: number, undoRewardedSessionUid?: string) => Promise<FocusSession | undefined>;
   /** Function to update an existing focus session; resolves with the row as it was before */
@@ -189,10 +194,22 @@ interface FocusState {
  * @see {@link db} for database operations
  * @see {@link https://github.com/pmndrs/zustand} for Zustand documentation
  */
-export const useFocus = create<FocusState>((set) => ({
+export const useFocus = create<FocusState>((set) => {
+  const loader = createStoreLoader(
+    ["focus"],
+    () => db.focus.toArray(),
+    (sessions) => set({ focusSessions: sessions.sort(byStartDesc), loadingFocusSessions: false, loadError: null }),
+    (error) => {
+      console.error("Failed to load focus sessions:", error);
+      set({ loadingFocusSessions: false, loadError: loadErrorMessage(error) });
+    }
+  );
+
+  return {
   // Initial state
   focusSessions: [],
   loadingFocusSessions: true,
+  loadError: null,
 
   /**
    * Add New Focus Session
@@ -277,9 +294,8 @@ export const useFocus = create<FocusState>((set) => ({
    * local state. Sessions are sorted newest first by start time, so
    * sessions added or edited by hand land in the right place.
    *
-   * Manages loading state to provide UI feedback during the
-   * database operation and handles errors gracefully with
-   * proper error logging.
+   * A failure keeps the sessions already held and sets `loadError`, so an
+   * unreadable database is never mistaken for an empty history.
    *
    * @async
    * @returns {Promise<void>} Resolves when sessions are loaded
@@ -292,20 +308,9 @@ export const useFocus = create<FocusState>((set) => ({
    * }, [loadFocusSessions]);
    * ```
    */
-  loadFocusSessions: async () => {
-    set({ loadingFocusSessions: true });
-    try {
-      // Fetch all sessions from database
-      const sessions = await db.focus.toArray();
+  loadFocusSessions: () => loader.load(),
 
-      set({ focusSessions: sessions.sort(byStartDesc) });
-    } catch (error) {
-      console.error("Failed to load focus sessions:", error);
-    } finally {
-      // Always clear loading state
-      set({ loadingFocusSessions: false });
-    }
-  },
+  ensureLoaded: () => loader.ensure(),
 
   /**
    * Remove Focus Session
@@ -504,4 +509,5 @@ export const useFocus = create<FocusState>((set) => ({
       ),
     }));
   },
-}));
+  };
+});

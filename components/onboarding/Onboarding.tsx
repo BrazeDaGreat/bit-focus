@@ -17,7 +17,7 @@
  * On completion the collected values are written through `useConfig.setConfig`
  * (which persists to IndexedDB) and `useTag.addSavedTag`. Writing a real name
  * flips the first-run gate in {@link AppShell}, swapping this flow out for the
- * full application.
+ * full application. If the write fails the flow stays, with its answers.
  *
  * @fileoverview Multi-step onboarding for first-time users.
  * @author BIT Focus Development Team
@@ -27,14 +27,15 @@
 
 "use client";
 
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 import { useConfig } from "@/hooks/useConfig";
 import { useTag } from "@/hooks/useTag";
 import { useSync } from "@/hooks/useSync";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import dayjs from "dayjs";
+import { differenceInYears, parseISO } from "date-fns";
+import { saveFailed } from "@/lib/save-error";
 import { FaArrowLeft, FaArrowRight, FaCheck, FaBullseye } from "react-icons/fa6";
 import { WelcomeStep, AccountStep, ThemeStep, IdentityStep, TagsStep, NotificationsStep, ReadyStep, PRESET_TAGS, type PickedTag } from "./OnboardingSteps";
 
@@ -127,11 +128,12 @@ function FocusDial({
  * @returns The full-screen first-run flow.
  */
 export default function Onboarding(): JSX.Element {
-  const { setConfig } = useConfig();
-  const { addSavedTag } = useTag();
+  const setConfig = useConfig((s) => s.setConfig);
+  const addSavedTag = useTag((s) => s.addSavedTag);
   // A restore that is still running is about to write a real profile and tags.
   // Finishing on top of it would overwrite them with whatever was typed here.
-  const { bootstrapping } = useSync();
+  const bootstrapping = useSync((s) => s.bootstrapping);
+  const [saving, setSaving] = useState(false);
 
   const [step, setStep] = useState(0);
 
@@ -161,7 +163,7 @@ export default function Onboarding(): JSX.Element {
   const trimmedName = name.trim();
   const hasName = trimmedName.length > 0;
 
-  const dobDate = dob ? dayjs(dob).toDate() : null;
+  const dobDate = dob ? parseISO(dob) : null;
 
   const webhookTrimmed = webhook.trim();
   const hasWebhook = webhookTrimmed.length > 0;
@@ -209,21 +211,42 @@ export default function Onboarding(): JSX.Element {
     setStep((s) => Math.min(total - 1, s + 1));
   };
 
-  const finish = () => {
-    setConfig(
-      trimmedName || "NULL",
-      dobDate,
-      webhookTrimmed,
-      currency,
-      hasWebhook ? sendUpdates : false
-    );
-    picked.forEach((p) => addSavedTag(p.t, p.c));
+  const saveTags = () => {
+    try {
+      picked.forEach((p) => addSavedTag(p.t, p.c));
+    } catch (error) {
+      saveFailed("your starter tags", error, saveTags);
+    }
+  };
+
+  const finish = async () => {
+    // A retry can arrive late: never write over a restore or a saved profile.
+    const saved = useConfig.getState().name.trim();
+    if (useSync.getState().bootstrapping || (saved && saved !== "NULL")) return;
+    setSaving(true);
+    try {
+      await setConfig(
+        trimmedName || "NULL",
+        dobDate,
+        webhookTrimmed,
+        currency,
+        hasWebhook ? sendUpdates : false
+      );
+    } catch (error) {
+      // Through the ref, so Retry saves what is in the fields by then.
+      saveFailed("your profile", error, () => void finishRef.current());
+      setSaving(false);
+      return;
+    }
+    saveTags();
     toast(`Welcome aboard, ${trimmedName || "friend"}.`, {
       icon: <FaCheck />,
     });
   };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
 
-  const age = dobDate ? dayjs().diff(dayjs(dobDate), "year") : null;
+  const age = dobDate ? differenceInYears(new Date(), dobDate) : null;
 
   // ── Render ───────────────────────────────────────────────────────────────
 
@@ -342,8 +365,8 @@ export default function Onboarding(): JSX.Element {
 
             {isLast ? (
               <Button
-                onClick={finish}
-                disabled={bootstrapping}
+                onClick={() => void finish()}
+                disabled={bootstrapping || saving}
                 className="gap-2"
               >
                 {bootstrapping ? "Restoring your data…" : "Enter BIT Focus"}

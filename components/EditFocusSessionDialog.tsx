@@ -93,7 +93,7 @@ export function EditFocusSessionDialog({
   const {
     control,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
     reset,
   } = useForm<FormData>({
     resolver: zodResolver(formSchema),
@@ -107,7 +107,7 @@ export function EditFocusSessionDialog({
     }
   }, [session, reset]);
 
-  const onSubmit = (data: FormData): void => {
+  const onSubmit = async (data: FormData): Promise<void> => {
     if (!session?.id) return;
 
     // Convert 12-hour format to 24-hour format
@@ -126,13 +126,13 @@ export function EditFocusSessionDialog({
       newStartTime.getTime() + data.minutes * 60000 + data.seconds * 1000,
     );
 
-    void editSessionWithUndo(session.id, {
+    const saved = await editSessionWithUndo(session.id, {
       tag: data.tag,
       startTime: newStartTime,
       endTime: newEndTime,
     });
 
-    onOpenChange(false);
+    if (saved) onOpenChange(false);
   };
 
   if (!session) return null;
@@ -325,7 +325,7 @@ export function EditFocusSessionDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" className="h-12 rounded-full md:h-9 md:rounded-md">
+            <Button type="submit" disabled={isSubmitting} className="h-12 rounded-full md:h-9 md:rounded-md">
               Save changes
             </Button>
           </DialogFooter>

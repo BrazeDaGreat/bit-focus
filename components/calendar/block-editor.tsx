@@ -22,8 +22,10 @@ import {
   type TimeblockOccurrence,
 } from "@/lib/timeblocks";
 import { cn, getTagColor } from "@/lib/utils";
+import { saveFailed } from "@/lib/save-error";
 import { DatePicker } from "@/components/ui/date-picker";
 import { AnchoredPanel } from "./anchored-panel";
+import { SeriesChoice } from "./series-choice";
 import {
   FIELD,
   PRIMARY,
@@ -51,54 +53,6 @@ interface EditorProps {
   onStart: () => void;
   onManual: (occurrence: TimeblockOccurrence) => void;
   onClose: () => void;
-}
-
-export function SeriesChoice({
-  action,
-  busy,
-  onChoose,
-  onCancel,
-}: {
-  action: string;
-  busy?: boolean;
-  onChoose: (scope: SeriesScope) => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div
-      className="space-y-2 rounded-xl bg-muted/60 p-3"
-      role="group"
-      aria-label="Choose series scope"
-    >
-      <p className="text-sm font-medium">{action}</p>
-      <div className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          disabled={busy}
-          className={PRIMARY}
-          onClick={() => onChoose("this")}
-        >
-          Only this one
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className={QUIET}
-          onClick={() => onChoose("all")}
-        >
-          All in series
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className={QUIET}
-          onClick={onCancel}
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function BlockEditor({
@@ -207,10 +161,9 @@ export function BlockEditor({
         await onSave(updates, scope);
       }
       onClose();
-    } catch {
-      toast.error(
-        action === "save" ? "Could not save block" : "Could not delete block",
-      );
+    } catch (error) {
+      if (action === "save") saveFailed("the block", error);
+      else toast.error("Could not delete block");
     } finally {
       setBusy(false);
     }

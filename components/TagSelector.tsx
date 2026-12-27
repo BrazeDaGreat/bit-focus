@@ -12,7 +12,9 @@ interface TagSelectorProps {
     noHover?: boolean;
 }
 export default function TagSelector({ noHover }: TagSelectorProps) {
-    const { tag, setTag, removeTag } = useTag();
+    const tag = useTag((s) => s.tag);
+    const setTag = useTag((s) => s.setTag);
+    const removeTag = useTag((s) => s.removeTag);
     const [tempTag, setTempTag] = useState("");
     const [open, setOpen] = useState(false);
 

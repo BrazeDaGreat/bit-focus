@@ -19,6 +19,7 @@ import { useAIChat } from "@/hooks/useAIChat";
 import { DEFAULT_BASE_URL, ENDPOINT_PRESETS, findPresetForUrl, formatModelName, isLocalEndpoint } from "@/lib/ai-models";
 import { buildContext, type ContextInput } from "@/lib/ai-context";
 import { toast } from "sonner";
+import { saveFailed } from "@/lib/save-error";
 import { DEFAULT_CONTEXT } from "./chat-shared";
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -26,20 +27,18 @@ import { DEFAULT_CONTEXT } from "./chat-shared";
 export function SettingsDialog({
   open,
   onClose,
-  contextInput,
+  getContextInput,
 }: {
   open: boolean;
   onClose: () => void;
-  contextInput: ContextInput;
+  getContextInput: () => ContextInput;
 }): JSX.Element {
-  const {
-    aiConfig,
-    saveAIConfig,
-    models,
-    fetchModels,
-    fetchingModels,
-    modelFetchError,
-  } = useAIChat();
+  const aiConfig = useAIChat((s) => s.aiConfig);
+  const saveAIConfig = useAIChat((s) => s.saveAIConfig);
+  const models = useAIChat((s) => s.models);
+  const fetchModels = useAIChat((s) => s.fetchModels);
+  const fetchingModels = useAIChat((s) => s.fetchingModels);
+  const modelFetchError = useAIChat((s) => s.modelFetchError);
 
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
   const [apiKey, setApiKey] = useState("");
@@ -90,8 +89,9 @@ export function SettingsDialog({
       });
       toast.success("Settings saved");
       onClose();
-    } catch {
-      toast.error("Could not save settings");
+    } catch (error) {
+      // The dialog stays open with everything typed; Save tries again.
+      saveFailed("the AI settings", error);
     } finally {
       setSaving(false);
     }
@@ -105,8 +105,8 @@ export function SettingsDialog({
   }, [models, modelQuery]);
 
   const contextPreview = useMemo(
-    () => buildContext(DEFAULT_CONTEXT, contextInput),
-    [contextInput]
+    () => (open ? buildContext(DEFAULT_CONTEXT, getContextInput()) : ""),
+    [open, getContextInput]
   );
 
   return (

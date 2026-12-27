@@ -9,8 +9,8 @@
  * Below `md` the two panes become two screens, like projects: the tree first,
  * then the page full width with a way back.
  *
- * The editor loads on demand. Export dependencies load with this route so
- * printing is available even if the connection disappears after opening it.
+ * The editor, PDF export, history and sharing load on demand. The service
+ * worker precaches their chunks, so they still work offline.
  *
  * @fileoverview Notes page shell: panes, routing, and page actions.
  * @since v0.23.4
@@ -49,10 +49,8 @@ import {
 import { isNotePageKind, PAGE_KIND_META } from "@/lib/note-pages/registry";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { cn } from "@/lib/utils";
-import { exportNoteToPdf } from "@/lib/note-export";
 import { noteContentJSON } from "@/lib/note-share";
-import { NoteHistoryDialog } from "./NoteHistoryDialog";
-import { NoteShareDialog } from "./NoteShareDialog";
+import LoadError from "@/components/LoadError";
 import { NoteSearchResults, NoteTree } from "./NoteTree";
 import {
   NoteMasthead,
@@ -72,6 +70,8 @@ const NoteEditor = dynamic(() => import("./NoteEditor"), {
   ssr: false,
   loading: () => <NoteEditorSkeleton />,
 });
+const NoteHistoryDialog = dynamic(() => import("./NoteHistoryDialog").then((m) => m.NoteHistoryDialog), { ssr: false });
+const NoteShareDialog = dynamic(() => import("./NoteShareDialog").then((m) => m.NoteShareDialog), { ssr: false });
 
 const COLLAPSED_KEY = "bitfocus.notes.paneCollapsed";
 const QUIET_ICON_BUTTON =
@@ -127,8 +127,8 @@ function EmptyWell({
 export function NotesWorkspace() {
   const notes = useNotes((state) => state.notes);
   const loaded = useNotes((state) => state.loaded);
-  const { featureToggles } = useConfig();
-  const disabled = featureToggles.notes === false;
+  const loadError = useNotes((state) => state.loadError);
+  const disabled = useConfig((state) => state.featureToggles.notes === false);
   const params = useSearchParams();
   const pageUid = params.get("page");
   const trashView = params.get("view") === "trash";
@@ -175,7 +175,8 @@ export function NotesWorkspace() {
   );
 
   useEffect(() => {
-    void useNotes.getState().loadNotes();
+    // The store keeps the failure in `loadError`, which is shown below.
+    void useNotes.getState().ensureLoaded().catch(() => undefined);
   }, []);
   useEffect(() => {
     if (loaded && !disabled) void useNotes.getState().seedTemplates().catch(() => toast.error("Could not create starter templates"));
@@ -250,6 +251,7 @@ export function NotesWorkspace() {
       const content = await liveContent(target);
       const latest =
         useNotes.getState().notes.find((n) => n.id === target.id) ?? target;
+      const { exportNoteToPdf } = await import("@/lib/note-export");
       await exportNoteToPdf({ ...latest, content });
     } catch (error) {
       toast.error(
@@ -331,7 +333,16 @@ export function NotesWorkspace() {
       </div>
     );
 
-  if (!loaded) return <NotesSkeleton />;
+  if (!loaded)
+    return loadError ? (
+      <div className="flex min-h-0 w-full flex-1 flex-col">
+        <div className="mx-auto w-full max-w-5xl px-5 pt-10 sm:px-8 sm:pt-16">
+          <LoadError what="your notes" retry={() => useNotes.getState().loadNotes()} />
+        </div>
+      </div>
+    ) : (
+      <NotesSkeleton />
+    );
 
   const showPage = !!pageUid || trashView;
   const editorStatus =

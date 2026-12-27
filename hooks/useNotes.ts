@@ -3,9 +3,10 @@
  * Edits appear immediately; multi-page changes commit atomically in Dexie.
  */
 import { create } from "zustand";
-import db from "@/lib/db";
+import db, { ensureOpen } from "@/lib/db";
 import { deleteAssetsForNotes } from "@/lib/note-assets";
 import { installTracking } from "@/lib/sync/tracker";
+import { loadErrorMessage, tablesVersion } from "@/lib/store-loader";
 import { noteCopySource, prepareNoteCopy } from "@/lib/note-copy";
 import { STARTER_TEMPLATES, TEMPLATE_SEED_KEY } from "@/lib/note-templates";
 import { deleteVersions, keepVersion } from "@/lib/note-history";
@@ -17,7 +18,11 @@ export type { Note } from "@/lib/notes";
 export interface NotesState {
   notes: Note[];
   loaded: boolean;
+  /** Why the last load failed. Pages already held stay in place. */
+  loadError: string | null;
   loadNotes(): Promise<void>;
+  /** Load when nothing is held yet, or the stored pages changed. Use this on page visits. */
+  ensureLoaded(): Promise<void>;
   /** `kind` defaults to the copied page's kind, else `note`. */
   createNote(input?: { parentId?: number | null; title?: string; icon?: string; kind?: NotePageKind; afterId?: number; isTemplate?: boolean; copyFrom?: Note }): Promise<Note>;
   seedTemplates(): Promise<void>;
@@ -62,6 +67,8 @@ export const useNotes = create<NotesState>((set, get) => {
   let loading: Promise<void> | undefined;
   let seeding: Promise<void> | undefined;
   let revision = 0;
+  /** Which version of the notes table the store holds. */
+  let held = -1;
   const pending = new Set<Promise<unknown>>();
   const track = <T,>(write: Promise<T>): Promise<T> => {
     pending.add(write);
@@ -130,16 +137,19 @@ export const useNotes = create<NotesState>((set, get) => {
   };
 
   return {
-    notes: [], loaded: false,
+    notes: [], loaded: false, loadError: null,
+    ensureLoaded: () => held === tablesVersion(["notes"]) ? Promise.resolve() : get().loadNotes(),
     loadNotes: () => {
       // Track offline edits before an account attaches, including asset tombstones.
       installTracking();
       if (loading) return loading;
       loading = (async () => {
+        await ensureOpen();
         // Sync refresh and palette opening can overlap an editor autosave.
         for (;;) {
           if (pending.size) await Promise.allSettled([...pending]);
           const readingRevision = revision;
+          const reading = tablesVersion(["notes"]);
           const rows = await db.notes.toArray();
           if (pending.size || readingRevision !== revision) continue;
           const notes = rows.map((note) => ({
@@ -150,10 +160,15 @@ export const useNotes = create<NotesState>((set, get) => {
             updatedAt: new Date(note.updatedAt),
             deletedAt: note.deletedAt ? new Date(note.deletedAt) : null,
           }));
-          set({ notes, loaded: true });
+          set({ notes, loaded: true, loadError: null });
+          held = reading;
           return;
         }
-      })().finally(() => { loading = undefined; });
+      })().catch((error) => {
+        console.error("Failed to load notes:", error);
+        set({ loadError: loadErrorMessage(error) });
+        throw error;
+      }).finally(() => { loading = undefined; });
       return loading;
     },
     createNote: async (input = {}) => {
