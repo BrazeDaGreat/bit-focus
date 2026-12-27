@@ -1,0 +1,248 @@
+/**
+ * Mobile Timer
+ *
+ * The phone's home screen: a clock, what it is for, and one big button. The
+ * mode switch is only there before a session, and ending one takes a pause
+ * first, so while focus runs the only buttons are Pause and Full screen.
+ *
+ * Pomodoro lengths open in a drawer. Everything else the Focus page offers (goal,
+ * multitask, extra time, music, history) stays on larger screens or in Settings.
+ *
+ * @fileoverview Timer screen for phones
+ */
+
+"use client";
+
+import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { ChevronDown, Maximize, Pause, Play, SkipForward, Square } from "lucide-react";
+import { MobileDrawer } from "@/components/ui/mobile-drawer";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cyclePosition, phaseLabel, usePomoStatus, type TimerMode } from "@/hooks/PomoContext";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { useProjects } from "@/hooks/useProjects";
+import { useTasks } from "@/hooks/useTasks";
+import { useTimerResume } from "@/hooks/useTimerResume";
+import { humanMinutes } from "@/lib/timerRing";
+import { cn } from "@/lib/utils";
+import FocusTargetRow from "./FocusTargetRow";
+import MobileClock from "./MobileClock";
+import MobileTimerSkeleton from "./MobileTimerSkeleton";
+import { TIMER_CLOCK, TIMER_CONTROLS, TIMER_NOTE, TIMER_PRIMARY, TIMER_SCREEN, TIMER_TOP } from "./timer-layout";
+import { useFocusTarget } from "./useFocusTarget";
+
+const loadFullScreen = () => import("@/components/LandscapeTimer");
+const FullScreenTimer = dynamic(loadFullScreen, {
+  ssr: false,
+  loading: () => <div className="fixed inset-0 z-[100] bg-black" role="status" aria-label="Opening full screen timer" />,
+});
+
+const loadLengths = () => import("@/components/PomodoroSettings");
+const PomodoroLengths = dynamic(loadLengths, {
+  ssr: false,
+  loading: () => <Skeleton aria-label="Loading lengths" className="h-80 rounded-xl animate-none motion-safe:animate-pulse" />,
+});
+
+const MODES: { mode: TimerMode; label: string }[] = [
+  { mode: "standard", label: "Standard" },
+  { mode: "pomodoro", label: "Pomodoro" },
+];
+
+export default function MobileTimer(): JSX.Element {
+  // The saved timer is restored in an effect. On the first load, wait for it
+  // rather than flash an empty clock in the wrong mode.
+  const isPhone = useIsPhone();
+  const [restored, setRestored] = useState(isPhone !== null);
+  useEffect(() => setRestored(true), []);
+
+  return isPhone === null || !restored ? <MobileTimerSkeleton /> : <TimerScreen />;
+}
+
+function TimerScreen(): JSX.Element {
+  const { state, pause, reset, setMode } = usePomoStatus();
+  const target = useFocusTarget();
+  const { onBreak, onClock, inSession, begin } = target;
+  const [fullScreen, setFullScreen] = useState(false);
+  const paused = onClock && !state.isRunning;
+
+  useEffect(() => {
+    void useTasks.getState().ensureLoaded();
+    void useProjects.getState().ensureLoaded();
+  }, []);
+
+  // The app-wide Space shortcut starts a bare timer. Here it has to start what
+  // the screen shows, like the button does.
+  const beginRef = useRef(begin);
+  beginRef.current = begin;
+  useEffect(() => {
+    if (onClock) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, button, a, [contenteditable], [role=dialog]")) return;
+      event.preventDefault();
+      beginRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClock]);
+
+  return (
+    <div className={TIMER_SCREEN}>
+      <div className={TIMER_TOP}>
+        {onClock || onBreak ? (
+          <SessionState />
+        ) : (
+          <div role="group" aria-label="Timer mode" className="grid h-14 w-full grid-cols-2 gap-1 rounded-2xl bg-muted/60 p-1">
+            {MODES.map(({ mode, label }) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={state.mode === mode}
+                onClick={() => setMode(mode)}
+                className={cn(
+                  "touch-manipulation rounded-xl text-base transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary",
+                  state.mode === mode ? "bg-background font-semibold shadow-xs" : "font-medium text-muted-foreground"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className={TIMER_CLOCK}>
+        <MobileClock />
+      </div>
+
+      <div className={TIMER_CONTROLS}>
+        <div className={TIMER_NOTE}>
+          <TimerNote />
+        </div>
+        <FocusTargetRow target={target} />
+        <button
+          type="button"
+          onClick={state.isRunning ? pause : begin}
+          className={cn(
+            TIMER_PRIMARY,
+            "bg-primary text-primary-foreground transition-transform duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
+          )}
+        >
+          {state.isRunning ? <Pause className="size-6 fill-current" aria-hidden="true" /> : <Play className="size-6 fill-current" aria-hidden="true" />}
+          {state.isRunning ? "Pause" : paused ? "Resume" : onBreak ? "Start break" : "Start"}
+        </button>
+        <div className="grid auto-cols-fr grid-flow-col gap-2">
+          {onBreak ? (
+            <QuietButton icon={<SkipForward className="fill-current" />} onClick={reset}>Skip break</QuietButton>
+          ) : (
+            paused && inSession && <QuietButton icon={<Square className="scale-75 fill-current" />} onClick={reset}>End session</QuietButton>
+          )}
+          <QuietButton
+            icon={<Maximize />}
+            bare={state.isRunning}
+            onClick={() => setFullScreen(true)}
+            onPointerEnter={() => void loadFullScreen().catch(() => {})}
+          >
+            Full screen
+          </QuietButton>
+        </div>
+      </div>
+
+      {fullScreen && <FullScreenTimer onClose={() => setFullScreen(false)} onStart={begin} />}
+    </div>
+  );
+}
+
+/** Which part of the session this is, where the mode switch was. */
+function SessionState(): JSX.Element {
+  const { state } = usePomoStatus();
+  const onBreak = state.mode === "pomodoro" && state.phase === "break";
+  const { current, total } = cyclePosition(state);
+
+  return (
+    <p className="flex items-center gap-2.5 text-lg font-medium">
+      <span
+        className={cn("size-2.5 rounded-full", state.isRunning ? "motion-safe:animate-pulse" : "opacity-40")}
+        style={{ backgroundColor: onBreak ? "var(--chart-2)" : "var(--primary)" }}
+        aria-hidden="true"
+      />
+      {onBreak ? phaseLabel(state) : state.isRunning ? "Focusing" : "Paused"}
+      {state.mode === "pomodoro" && !onBreak && (
+        <span className="font-mono text-base font-normal tabular-nums text-muted-foreground">
+          <span className="sr-only">Pomodoro </span>
+          {current}/{total}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** One line under the clock, only when there is something worth saying. */
+function TimerNote(): JSX.Element | null {
+  const { state } = usePomoStatus();
+  const awaySeconds = useTimerResume((s) => s.awaySeconds);
+  // Undefined until first opened; the drawer then stays mounted for its close animation.
+  const [open, setOpen] = useState<boolean>();
+
+  if (!state.isRunning && state.hasElapsed && awaySeconds !== null) {
+    const minutes = Math.round(awaySeconds / 60);
+    return (
+      <p role="status" className="text-sm text-balance text-muted-foreground">
+        Paused when the page closed.
+        {minutes > 0 && ` You were away for ${humanMinutes(minutes)}; that time isn't counted.`}
+      </p>
+    );
+  }
+  if (state.mode !== "pomodoro" || state.phase !== "focus" || state.isRunning || state.hasElapsed) return null;
+
+  const { focusDuration, breakDuration } = state.pomodoroSettings;
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={!!open}
+        aria-label={`${focusDuration} minutes of focus, ${breakDuration} minutes of break. Change lengths`}
+        onPointerEnter={() => void loadLengths().catch(() => {})}
+        onClick={() => setOpen(true)}
+        className="flex min-h-12 touch-manipulation items-center gap-1 rounded-xl px-3 text-sm text-muted-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-primary [@media(height<350px)]:hidden"
+      >
+        {focusDuration} min focus, {breakDuration} min break
+        <ChevronDown className="size-4" aria-hidden="true" />
+      </button>
+      {open !== undefined && (
+        <MobileDrawer open={open} onOpenChange={setOpen} title="Pomodoro lengths" bodyClassName="px-4">
+          <PomodoroLengths timingsOnly className="gap-3" />
+        </MobileDrawer>
+      )}
+    </>
+  );
+}
+
+function QuietButton({
+  icon,
+  bare = false,
+  children,
+  ...props
+}: {
+  icon: JSX.Element;
+  /** Drops the fill, for while focus runs. */
+  bare?: boolean;
+  children: ReactNode;
+  onClick: () => void;
+  onPointerEnter?: () => void;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      {...props}
+      className={cn(
+        "flex h-13 touch-manipulation items-center justify-center gap-2 rounded-2xl text-base font-medium transition-colors duration-150 active:bg-muted focus-visible:outline-2 focus-visible:outline-primary wide:h-12 [&>svg]:size-5",
+        bare ? "text-muted-foreground" : "bg-muted/60"
+      )}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}

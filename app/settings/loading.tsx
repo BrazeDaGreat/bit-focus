@@ -3,10 +3,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** The settings page's shape: section index, then the open section's panel. */
 export default function SettingsLoading() {
   return (
-    <div role="status" aria-label="Loading settings" className="mx-auto w-full max-w-screen-lg flex-1 px-4 py-6 sm:px-6 sm:py-8">
-      <div className="-mx-4 mb-4 flex gap-1.5 overflow-hidden px-4 pb-1 lg:hidden">
+    <div role="status" aria-label="Loading settings" className="mx-auto w-full max-w-screen-lg flex-1 px-4 py-6 sm:px-6 sm:py-8 phone:px-4 phone:pt-0 phone:pb-4">
+      <div className="-mx-4 mb-4 flex gap-1.5 overflow-hidden px-4 lg:hidden phone:mb-2">
         {Array.from({ length: 6 }, (_, i) => (
-          <Skeleton key={i} className="h-9 w-20 shrink-0 rounded-lg" />
+          <Skeleton key={i} className="h-9 w-20 shrink-0 rounded-lg phone:h-12 phone:rounded-xl" />
         ))}
       </div>
       <div className="grid gap-8 lg:grid-cols-[13rem_minmax(0,1fr)]">

@@ -97,8 +97,8 @@ export default function TopBar(): JSX.Element {
         {/* Keep content clear of the Android status bar when installed as a PWA. */}
         <div className="h-[env(safe-area-inset-top)] lg:hidden" aria-hidden="true" />
 
-        {/* Phones get one compact row (navigation lives in the bottom dock);
-            tablets stack a command shelf under the title; desktops use one wide row. */}
+        {/* Tablets stack a command shelf under the title; desktops use one wide row.
+            Phones have a header of their own: components/mobile/PhoneHeader. */}
         <div className="flex h-14 items-center gap-1 pl-4 pr-2 md:grid md:h-auto md:min-h-14 md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-2 md:gap-y-2 md:px-4 md:py-2 lg:h-16 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:gap-x-3">
           {/* Primary Android-style app bar: navigation, destination, balance. */}
           <div className="flex min-w-0 flex-1 items-center gap-2 md:col-start-1 md:row-start-1">
@@ -111,7 +111,6 @@ export default function TopBar(): JSX.Element {
 
           {/* A dedicated command shelf prevents tools competing with the title. */}
           <div className="flex shrink-0 items-center md:col-span-2 md:row-start-2 md:h-12 md:min-w-0 md:gap-2 md:rounded-2xl md:bg-muted/70 md:p-1 md:ring-1 md:ring-border/40 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:h-10 lg:bg-transparent lg:p-0 lg:ring-0">
-            {/* On phones the dock's Focus tab carries the live timer instead. */}
             <MiniTimer className="hidden h-10 w-fit max-w-40 flex-none border-0 bg-background shadow-sm ring-1 ring-border/70 [&_button]:size-9 [&_button]:touch-manipulation [&_button]:transition-transform [&_button:active]:scale-95 motion-reduce:[&_button]:transition-none md:flex lg:h-9 lg:max-w-none lg:border lg:shadow-none lg:ring-0 lg:[&_button]:size-7" />
 
             <div className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground md:text-foreground [&_button]:size-10 [&_button]:touch-manipulation [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0 [&_button]:shadow-none [&_button]:transition-[background-color,color,transform] [&_button:active]:scale-95 [&_button:hover]:bg-muted md:rounded-xl md:bg-background md:p-0.5 md:shadow-sm md:ring-1 md:ring-border/70 md:[&_button]:rounded-[0.625rem] lg:bg-muted/60 lg:shadow-none lg:ring-0 lg:[&_button]:size-8 motion-reduce:[&_button]:transition-none">

@@ -3,7 +3,18 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
-## \`v0.26.3 (LTS)\` (2026-12-28) — Steady & Smooth
+## \`v0.26.3-beta\` (2026-12-28) — Pocket Timer & Stability
+- Changed: Phones have a new, simpler interface with three tabs: Timer, Tasks and More. The app opens on the timer, and text and buttons are larger throughout. Desktop and tablet keep their layout.
+- Changed: The phone timer shows large minutes, the task or tag you're focusing on and one main button. The screen fills from the bottom as time passes. While focus runs, only Pause, your task and Full screen stand out. Pause first to end a session; it's saved as before.
+- Added: Tap the task on the phone timer to choose another task or a tag. If a session is running, the time so far is saved first.
+- Added: Tap the focus and break lengths on the phone timer to change them in a drawer, without leaving the timer.
+- Added: Full screen has its own button on the phone timer, and starts the task you chose.
+- Changed: Tasks on phones is one list: Due, Starred, then Everything else. Tick a task off, press play to focus on it, or add one at the bottom with the same shorthand as on desktop.
+- Improved: Brain dump works on phones: tap AI next to Add a task, and type or paste a rough list. It opens in a drawer with larger controls for reviewing projects, deadlines and estimates.
+- Changed: More lists Calendar, Notes, AI chat, Rewards, History, Theme, Settings and your account on phones.
+- Removed: Phones no longer show the dashboard, charts, session goal, multitask, YouTube, notepad, quick message, ambience, task filters, weekly review or project editing. They stay on larger screens, and +5 min stays in Full screen.
+- Improved: Section tabs in Settings are easier to tap on phones, and the open section stays in view.
+- Fixed: Sideways scrollbars are as thin as the others in Calendar, Settings, Notes and everywhere else.
 - Added: If a page stops working, a recovery screen offers Try again, Reload and Export backup. The sidebar and a running timer carry on.
 - Added: Choose what a reload does to a running timer in Settings → Timer: Keep running, Pause and ask, or Pause. Pause and ask is the default: the timer pauses, and a message says how long you were away and offers to resume. Closing and reopening the tab counts as a reload.
 - Added: After your first saved session, the app asks the browser to protect your data from automatic cleanup. Browsers that need your permission show a short explanation first.

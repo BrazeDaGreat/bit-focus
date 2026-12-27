@@ -274,7 +274,7 @@ test("brain dump requires a choice for unmatched headings and keeps unheaded tas
   await expect(page.getByRole("button", { name: "Open Read paper", exact: true })).toBeVisible();
 });
 
-test("mobile brain dump keeps the action visible for dozens of tasks", async ({ page }) => {
+test("phone brain dump keeps the action visible for dozens of tasks", async ({ page }) => {
   await page.route("**/api/models", (route) => route.fulfill({ json: { models: [] } }));
   await page.route("**/api/task-drafts", (route) => route.fulfill({ json: {
     tasks: Array.from({ length: 35 }, (_, i) => ({ title: `Write section ${i + 1}`, notes: "Use the latest figures from the report." })),
@@ -433,19 +433,19 @@ test("desktop task flow, migration, focus, calendar, and weekly review", async (
 test("mobile task list and detail sheet fit without horizontal overflow", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
   await seedWorkspace(page);
-  await page.getByLabel("New task title").fill("Mobile task");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("New task title").fill("Mobile task ~25m");
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
   await page
     .getByRole("button", { name: "Open Mobile task", exact: true })
     .click();
   await expect(page.getByLabel("Task title", { exact: true })).toHaveValue(
     "Mobile task",
   );
-  await page.getByLabel("Estimated minutes").fill("25");
-  await page.getByLabel("Estimated minutes").blur();
-  await expect(page.getByText("0m / 25m", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Task notes" })).toBeVisible();
+  // Estimates are typed on phones but edited on larger screens.
+  await expect(page.getByLabel("Estimated minutes")).toHaveCount(0);
   await page.screenshot({
     path: "test-results/tasks-mobile.png",
     fullPage: true,

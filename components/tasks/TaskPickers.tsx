@@ -35,7 +35,7 @@ import { dateInput } from "@/lib/tasks";
 import { ProjectIcon } from "./ProjectIcon";
 
 const triggerClass =
-  "mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg bg-muted/50 px-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary data-[state=open]:bg-muted disabled:pointer-events-none";
+  "mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg bg-muted/50 px-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary data-[state=open]:bg-muted disabled:pointer-events-none phone:h-12 phone:px-3 phone:text-base";
 
 export function ProjectPicker({
   value,
@@ -60,7 +60,7 @@ export function ProjectPicker({
         onSelect={() => {
           if (!selected) onChange(id);
         }}
-        className={cn("gap-2.5 py-2", muted && "text-muted-foreground")}
+        className={cn("gap-2.5 py-2 phone:min-h-12 phone:text-base", muted && "text-muted-foreground")}
       >
         {id === null ? (
           <CircleDashed className="size-4 text-muted-foreground" />

@@ -23,7 +23,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { MobileDrawer } from "@/components/ui/mobile-drawer";
 import {
   FaHome,
   FaProjectDiagram,
@@ -78,15 +77,8 @@ export const moreItems: NavItem[] = [
 
 const MORE_OPEN_KEY = "bitf.sidebar.more-open";
 
-/** How many destinations the mobile dock shows before "More" takes over. */
-const DOCK_SLOTS = 4;
-
-/**
- * Navigation split shared by the sidebar and the mobile dock: which
- * destinations are switched on, which ones earn a dock tab, and which are
- * left for the "More" sheet.
- */
-export function useNavItems() {
+/** The destinations that are switched on. Phones have their own list: components/mobile/nav. */
+function useNavItems() {
   const pathname = usePathname();
   const featureToggles = useConfig((s) => s.featureToggles);
 
@@ -101,18 +93,15 @@ export function useNavItems() {
       ? pathname === "/"
       : pathname === url || pathname.startsWith(`${url}/`);
 
-  const dock = pinned.slice(0, DOCK_SLOTS);
-  const overflow = [...pinned.slice(DOCK_SLOTS), ...more];
-
-  return { pinned, more, dock, overflow, isActive };
+  return { pinned, more, isActive };
 }
 
 export function AppSidebar(): JSX.Element {
   const pathname = usePathname();
   const router = useRouter();
   const ensureProjects = useProjects((s) => s.ensureLoaded);
-  const { state: sidebarState, isMobile, setOpenMobile } = useSidebar();
-  const { pinned, more, overflow, isActive } = useNavItems();
+  const { state: sidebarState } = useSidebar();
+  const { pinned, more, isActive } = useNavItems();
 
   // The configuration itself is loaded once by AppShell.
   useEffect(() => {
@@ -127,10 +116,9 @@ export function AppSidebar(): JSX.Element {
   const handleNavigation = useCallback(
     (url: string, event: React.MouseEvent) => {
       event.preventDefault();
-      if (isMobile) setOpenMobile(false);
       if (pathname !== url) router.push(url);
     },
-    [isMobile, pathname, router, setOpenMobile]
+    [pathname, router]
   );
 
   const activeInMore = more.some((item) => isActive(item.url));
@@ -205,47 +193,13 @@ export function AppSidebar(): JSX.Element {
 
       {/* ── Navigation ── */}
       <SidebarContent className="gap-2 px-2 pb-2 md:px-3 md:pb-0">
-        {/* On phones the dock already carries the everyday tabs, so the sheet
-            only lists what is left, as a launcher grid. */}
-        {isMobile ? (
-          overflow.length > 0 && (
-            <SidebarGroup className="p-0">
-              <SidebarGroupContent>
-                <ul className="grid grid-cols-3 gap-2">
-                  {overflow.map((item) => {
-                    const active = isActive(item.url);
-                    return (
-                      <li key={item.title}>
-                        <a
-                          href={item.url}
-                          onClick={(e) => handleNavigation(item.url, e)}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "flex h-20 touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl px-2 text-center text-xs font-medium transition-[background-color,color,transform] active:scale-[0.97] motion-reduce:transition-none [&>svg]:size-5",
-                            active
-                              ? "bg-primary/12 text-foreground [&>svg]:text-primary"
-                              : "bg-sidebar-accent/50 text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {item.icon}
-                          <span className="line-clamp-2 leading-tight">{item.title}</span>
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          )
-        ) : (
-          <SidebarGroup className="p-0">
-            <SidebarGroupContent>
-              <SidebarMenu className="gap-1 md:gap-0.5 md:pl-1">{pinned.map(renderItem)}</SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
+        <SidebarGroup className="p-0">
+          <SidebarGroupContent>
+            <SidebarMenu className="gap-1 md:gap-0.5 md:pl-1">{pinned.map(renderItem)}</SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-        {!isMobile && more.length > 0 && (
+        {more.length > 0 && (
           <Collapsible open={moreOpen} onOpenChange={handleMoreOpenChange}>
             <SidebarGroup className="p-0">
               <CollapsibleTrigger className="flex min-h-11 w-full touch-manipulation items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground/70 transition-[background-color,color,transform] hover:bg-sidebar-accent/60 hover:text-foreground active:scale-[0.98] motion-reduce:transition-none md:min-h-0 md:gap-1.5 md:rounded-lg md:px-2.5 md:py-1.5 md:text-[11px] md:hover:bg-transparent">
@@ -285,7 +239,7 @@ export function AppSidebar(): JSX.Element {
         <div className="flex min-h-12 items-center justify-between rounded-2xl bg-sidebar-accent/50 px-2 py-1.5 md:min-h-0 md:rounded-xl">
           <div className="flex items-center gap-1">
             <ThemeIconButton />
-            {!isMobile && <ShortcutsButton />}
+            <ShortcutsButton />
           </div>
           <span className="select-none pr-1 font-mono text-[10px] tracking-wider text-muted-foreground/60">
             {VERSION}
@@ -300,14 +254,10 @@ export function AppSidebar(): JSX.Element {
 
 function CommandButton(): JSX.Element {
   const setPaletteOpen = useCommandPalette((s) => s.setPaletteOpen);
-  const { isMobile, setOpenMobile } = useSidebar();
   return (
     <button
       type="button"
-      onClick={() => {
-        if (isMobile) setOpenMobile(false);
-        setPaletteOpen(true);
-      }}
+      onClick={() => setPaletteOpen(true)}
       className="mt-1 flex h-11 w-full touch-manipulation items-center gap-2.5 rounded-xl px-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground md:h-8 md:gap-2 md:rounded-lg md:px-2.5 md:text-xs"
       title="Command palette (Ctrl+K)"
     >
@@ -355,7 +305,6 @@ function ThemeIconButton(): JSX.Element {
   const { setTheme, theme } = useTheme();
   const [currentTheme, setCurrentTheme] = useState<ThemeDefinition | null>(null);
   const [open, setOpen] = useState(false);
-  const { isMobile } = useSidebar();
 
   useEffect(() => {
     const foundTheme = getTheme(theme);
@@ -412,20 +361,6 @@ function ThemeIconButton(): JSX.Element {
     </div>
   );
 
-  if (isMobile) {
-    return (
-      <MobileDrawer
-        open={open}
-        onOpenChange={setOpen}
-        trigger={trigger}
-        title="Choose theme"
-        description="Change the app's colours without leaving your current page."
-      >
-        {themeOptions}
-      </MobileDrawer>
-    );
-  }
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
@@ -452,7 +387,6 @@ function UserConfigButton(): JSX.Element {
   const loading = useConfig((s) => s.loadingConfig && s.name === "NULL");
   const user = useAuth((s) => s.user);
   const router = useRouter();
-  const { isMobile, setOpenMobile } = useSidebar();
 
   const hasName = name && name !== "NULL" && name.trim() !== "";
   const hasDob = !!dob;
@@ -464,10 +398,7 @@ function UserConfigButton(): JSX.Element {
 
   // Profile, account and every preference live on the Settings page now;
   // the card is the way in.
-  const openSettings = () => {
-    if (isMobile) setOpenMobile(false);
-    router.push("/settings");
-  };
+  const openSettings = () => router.push("/settings");
 
   const trigger = (
     <Button

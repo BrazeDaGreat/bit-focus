@@ -1,10 +1,10 @@
 import { Suspense } from "react";
-import { TaskWorkspace } from "@/components/tasks/TaskWorkspace";
-import { TaskWorkspaceSkeleton } from "@/components/tasks/TaskWorkspaceSkeleton";
+import { TasksPage } from "@/components/tasks/TasksPage";
+import { TasksPageSkeleton } from "@/components/tasks/TasksPageSkeleton";
 export default function ProjectsPage() {
   return (
-    <Suspense fallback={<TaskWorkspaceSkeleton />}>
-      <TaskWorkspace />
+    <Suspense fallback={<TasksPageSkeleton />}>
+      <TasksPage />
     </Suspense>
   );
 }

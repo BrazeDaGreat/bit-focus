@@ -56,7 +56,7 @@ test("an unreadable database shows recovery, never the first-time setup", async 
   await expect(page.getByRole("heading", { name: "Couldn't open your data" })).toHaveCount(0);
 });
 
-test("opening the command palette keeps the Projects page and its typed text", async ({ page }) => {
+test("opening the command palette never swaps the Projects page for its skeleton", async ({ page }) => {
   await seedProfile(page);
   await page.reload();
   await expect(page.getByRole("button", { name: /Steady project/ }).first()).toBeVisible();

@@ -140,6 +140,14 @@ export default function SettingsPage(): JSX.Element {
     return () => window.removeEventListener("hashchange", read);
   }, []);
 
+  // Keep the open section's tab in sight, with its neighbours either side.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const tab = tabs?.querySelector<HTMLElement>("[aria-current=page]");
+    if (tabs && tab) tabs.scrollTo({ left: tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2 });
+  }, [current.id]);
+
   const select = useCallback((id: SectionId) => {
     setActive(id);
     try {
@@ -150,9 +158,13 @@ export default function SettingsPage(): JSX.Element {
   }, []);
 
   return (
-    <div className="mx-auto w-full max-w-screen-lg flex-1 px-4 py-6 sm:px-6 sm:py-8">
-      {/* Phones: section chips */}
-      <nav className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:hidden" aria-label="Settings sections">
+    <div className="mx-auto w-full max-w-screen-lg flex-1 px-4 py-6 sm:px-6 sm:py-8 phone:px-4 phone:pt-0 phone:pb-4">
+      {/* Smaller screens: one row of section tabs. The faded edges say there is more to swipe to. */}
+      <nav
+        ref={tabsRef}
+        className="no-scroll-wheel relative -mx-4 mb-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-2rem),transparent)] lg:hidden phone:mb-2 phone:gap-0.5"
+        aria-label="Settings sections"
+      >
         {sections.map((s) => (
           <button
             key={s.id}
@@ -160,10 +172,10 @@ export default function SettingsPage(): JSX.Element {
             onClick={() => select(s.id)}
             aria-current={current.id === s.id ? "page" : undefined}
             className={cn(
-              "h-9 shrink-0 rounded-lg px-3 text-sm transition-colors duration-150",
+              "h-9 shrink-0 touch-manipulation rounded-lg px-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary phone:h-12 phone:rounded-xl phone:px-4 phone:text-base",
               current.id === s.id
                 ? "bg-primary/12 font-medium text-foreground"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted phone:bg-transparent"
             )}
           >
             {s.title}

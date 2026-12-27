@@ -16,6 +16,8 @@
  *
  * Session history and manual entry open from the timer stage.
  * While focus is on the clock, a second tag can be added there to multitask.
+ *
+ * Phones get their own timer instead: components/mobile/MobileTimer.
  */
 
 import { Button } from "@/components/ui/button";
@@ -68,6 +70,8 @@ import MultitaskRow from "./Multitask";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import MobileTimer from "@/components/mobile/MobileTimer";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
@@ -113,6 +117,10 @@ const SESSION_ACTION_BUTTON =
 // ── Focus Page ─────────────────────────────────────────────────────────────────
 
 export default function Focus(): JSX.Element {
+  return useIsPhone() ? <MobileTimer /> : <FocusStage />;
+}
+
+function FocusStage(): JSX.Element {
   const { state, start, pause, reset, setMode, extend } = usePomoStatus();
   const [showSettings, setShowSettings] = useState(false);
   const [showYouTube, setShowYouTube] = useState(false);

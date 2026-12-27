@@ -113,7 +113,7 @@ export default function PomodoroSettings({
                 onClick={() => setPomodoroSettings({ ...settings, ...preset.settings })}
                 aria-pressed={active}
                 className={cn(
-                  "flex flex-1 flex-col items-center gap-0.5 rounded-lg px-3 py-2 transition-colors",
+                  "flex flex-1 flex-col items-center gap-0.5 rounded-lg px-3 py-2 transition-colors phone:min-h-14 phone:justify-center phone:px-1",
                   active
                     ? "bg-background shadow-xs"
                     : "hover:bg-background/60"
@@ -121,13 +121,13 @@ export default function PomodoroSettings({
               >
                 <span
                   className={cn(
-                    "text-xs font-medium",
+                    "text-xs font-medium phone:text-sm",
                     active ? "text-foreground" : "text-muted-foreground"
                   )}
                 >
                   {preset.name}
                 </span>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="font-mono text-[11px] text-muted-foreground phone:text-sm">
                   {preset.settings.focusDuration}/{preset.settings.breakDuration}
                 </span>
               </button>
@@ -135,19 +135,19 @@ export default function PomodoroSettings({
           })}
           <div
             className={cn(
-              "flex flex-1 flex-col items-center gap-0.5 rounded-lg px-3 py-2",
+              "flex flex-1 flex-col items-center gap-0.5 rounded-lg px-3 py-2 phone:min-h-14 phone:justify-center phone:px-1",
               !activePreset && "bg-background shadow-xs"
             )}
           >
             <span
               className={cn(
-                "text-xs font-medium",
+                "text-xs font-medium phone:text-sm",
                 !activePreset ? "text-foreground" : "text-muted-foreground"
               )}
             >
               Custom
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-[11px] text-muted-foreground phone:text-sm">
               {activePreset ? "—" : `${settings.focusDuration}/${settings.breakDuration}`}
             </span>
           </div>
@@ -155,7 +155,7 @@ export default function PomodoroSettings({
       </div>
 
       {/* ── Durations ── */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 phone:grid-cols-1">
         <Stepper
           label="Focus"
           icon={<GiTomato className="size-3.5 text-primary" />}
@@ -331,12 +331,12 @@ function Stepper({
   };
 
   return (
-    <div className="min-w-0 rounded-xl bg-muted/60 p-2.5 sm:p-3">
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <div className="min-w-0 rounded-xl bg-muted/60 p-2.5 sm:p-3 phone:flex phone:items-center phone:justify-between phone:gap-2 phone:p-1.5 phone:pl-3">
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground phone:gap-2 phone:text-base phone:leading-tight phone:text-foreground [&>svg]:shrink-0">
         {icon}
         {label}
       </span>
-      <div className="mt-2 flex items-center justify-between gap-1">
+      <div className="mt-2 flex items-center justify-between gap-1 phone:mt-0 phone:w-48 phone:shrink-0">
         <StepButton
           onClick={() => onStep(-1)}
           disabled={value <= limits.min}
@@ -356,7 +356,7 @@ function Stepper({
             onClick={startEdit}
             title={`Type a ${label.toLowerCase()} value`}
             aria-label={`${label}: ${value} ${unit}. Type a value`}
-            className="min-w-0 cursor-text rounded-lg px-1.5 py-0.5 font-mono text-2xl font-semibold tabular-nums outline-none transition-colors duration-150 hover:bg-background/70 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="min-w-0 cursor-text rounded-lg px-1.5 py-0.5 font-mono text-2xl font-semibold tabular-nums outline-none transition-colors duration-150 hover:bg-background/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 phone:min-h-12 phone:px-0"
           >
             {value}
             <span className="ml-1 text-sm font-normal text-muted-foreground">
@@ -426,7 +426,7 @@ function StepButton({
       disabled={disabled}
       title={title}
       aria-label={title}
-      className="size-7 shrink-0 rounded-lg bg-background shadow-xs hover:bg-background/70 sm:size-8"
+      className="size-7 shrink-0 rounded-lg bg-background shadow-xs hover:bg-background/70 sm:size-8 phone:size-12 phone:[&>svg]:size-3.5"
     >
       {children}
     </Button>

@@ -1,9 +1,19 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import PhoneSwitch from "@/components/mobile/PhoneSwitch";
+import MobileTimerSkeleton from "@/components/mobile/MobileTimerSkeleton";
 
 const PULSE = "animate-none motion-safe:animate-pulse";
 
-/** The timer stage and dock, at the sizes the page draws them. */
 export default function FocusLoading() {
+  return (
+    <PhoneSwitch phone={<MobileTimerSkeleton />}>
+      <FocusStageLoading />
+    </PhoneSwitch>
+  );
+}
+
+/** The timer stage and dock, at the sizes the page draws them. */
+function FocusStageLoading() {
   return (
     <div className="flex min-h-0 flex-1 flex-col" role="status" aria-label="Loading focus timer">
       <div className="min-h-0 flex-1 overflow-hidden">

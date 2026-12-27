@@ -45,6 +45,7 @@ const PAGES = [
   "/changelog",
   "/ai",
   "/settings",
+  "/more",
 ];
 
 const STATIC_ASSETS = [

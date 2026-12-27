@@ -134,10 +134,14 @@ type LockableOrientation = ScreenOrientation & {
 
 export default function LandscapeTimer({
   onClose,
+  onStart,
 }: {
   onClose: () => void;
+  /** Replaces a plain start, for a screen with a task lined up. */
+  onStart?: () => void;
 }): JSX.Element | null {
-  const { state, start, pause, reset, extend } = usePomoStatus();
+  const { state, start: startTimer, pause, reset, extend } = usePomoStatus();
+  const start = onStart ?? startTimer;
   const [mounted, setMounted] = useState(false);
   const [drift, setDrift] = useState({ x: 0, y: 0 });
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);

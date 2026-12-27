@@ -178,6 +178,49 @@ container — a hover scale inside `overflow-x-auto` clips.
 
 ---
 
+## Phones
+
+The phone app is a pocket timer, not the desktop squeezed. It has two jobs: run the
+timer, and pick or tick off the task it is for. Anything that serves neither stays on
+larger screens, and that is fine.
+
+**Structure**
+
+- Three tabs: Timer (the start page), Tasks, More. More is a plain list. Do not add a tab.
+- Phone screens are their own components in `components/mobile/`, never the desktop tree
+  with more breakpoints. `useIsPhone()` chooses once hydrated; `PhoneSwitch`, `phone:` and
+  `desk:` cover the first paint. A phone on its side is still a phone (`wide:`).
+- No toolbar. Tabs title themselves; pages under More get a back button and a name.
+  Offline and failed sync appear as one line in words at the top.
+- Main actions sit at the bottom, in thumb reach. Toasts therefore come from the top, and
+  never cover the primary button.
+
+**Size** (the type and control sizes above are for a mouse)
+
+| Thing | Phone |
+| --- | --- |
+| Touch target | at least 48px, whatever is drawn inside it |
+| Primary action | `h-[4.5rem] rounded-2xl text-xl`, one per screen, never under 64px |
+| Row | `min-h-14` to `min-h-16`, `rounded-xl` or `rounded-2xl` |
+| Screen title | `text-3xl font-semibold tracking-tight` |
+| Body, controls, inputs | `text-base` or larger (iOS zooms into smaller inputs) |
+| Secondary | `text-sm` in sentence case; nothing smaller, no micro-caps |
+
+**The timer screen**
+
+- One screen, no scrolling from 360x640 up. Minutes fill the width; seconds are a third
+  of their size, because minutes are what you glance for.
+- Progress is the screen filling from the bottom in the phase colour. It means what the
+  ring means elsewhere. There is no ring here: it would halve the digits.
+- While focus runs, fills and the mode switch go. Pause, the task and Full screen stay.
+  Ending a session takes a pause first, so it is never one stray tap away.
+- Full screen (`LandscapeTimer`) always has its own labelled button.
+- What a tap on this screen changes opens in a drawer over it (task, Pomodoro lengths),
+  never on another page.
+- Before adding a control here, find what it replaces. Otherwise it belongs in Settings.
+
+---
+
 ## Anti-patterns
 
 Things already removed. Do not reintroduce them.

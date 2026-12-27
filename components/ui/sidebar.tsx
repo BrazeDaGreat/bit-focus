@@ -188,8 +188,8 @@ function Sidebar({
     )
   }
 
-  // On phones the sidebar becomes the dock's "More" sheet: a bottom drawer
-  // that can be dragged away like any native sheet.
+  // In a narrow window the sidebar is a bottom drawer. The app itself never
+  // gets here: phones have their own tabs and More page.
   if (isMobile) {
     return (
       <Drawer open={openMobile} onOpenChange={setOpenMobile}>

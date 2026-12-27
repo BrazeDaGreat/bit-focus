@@ -5,16 +5,22 @@
  * carry on. The time away is never counted. The toast leaves on its own once
  * the timer is started, reset or replaced from anywhere else.
  *
+ * On a phone's timer screen there is no toast: the big button already says
+ * Resume, and the screen explains the pause above it.
+ *
  * @fileoverview Toast offering to resume a timer paused by a page close
  */
 
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { IoIosTimer } from "react-icons/io";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import { useTimerResume } from "@/hooks/useTimerResume";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { isTimerPath } from "@/components/mobile/nav";
 import { humanMinutes } from "@/lib/timerRing";
 
 const TOAST_ID = "timer-resume";
@@ -27,6 +33,9 @@ export default function TimerResumeNotice(): null {
   const clear = useTimerResume((s) => s.clear);
   const { state, start } = usePomoStatus();
   const waiting = !state.isRunning && state.hasElapsed;
+  const isPhone = useIsPhone();
+  const pathname = usePathname();
+  const quiet = isPhone === null || (isPhone && isTimerPath(pathname));
 
   useEffect(() => {
     if (awaySeconds === null) return;
@@ -34,6 +43,7 @@ export default function TimerResumeNotice(): null {
       clear();
       return;
     }
+    if (quiet) return;
     const minutes = Math.round(awaySeconds / 60);
     const timer = setTimeout(() => {
       toast("Timer paused when the page closed", {
@@ -52,7 +62,7 @@ export default function TimerResumeNotice(): null {
       clearTimeout(timer);
       toast.dismiss(TOAST_ID);
     };
-  }, [awaySeconds, waiting, start, clear]);
+  }, [awaySeconds, waiting, quiet, start, clear]);
 
   return null;
 }

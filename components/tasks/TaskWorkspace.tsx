@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { format } from "date-fns";
 import {
   Archive,
   CircleDashed,
@@ -37,16 +36,15 @@ import { useFocus } from "@/hooks/useFocus";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
 import LoadError from "@/components/LoadError";
 import { usePomoStatus } from "@/hooks/PomoContext";
-import { cn } from "@/lib/utils";
 import {
   formatMinutes,
   taskDeadline,
   taskMinutes,
   type Task,
 } from "@/lib/tasks";
-import { blockTimes, parseTaskInput, parsedToTaskFields } from "@/lib/task-parse";
-import { minutesBetween } from "@/lib/timeblocks";
+import { parseTaskInput } from "@/lib/task-parse";
 import { ParsePreview } from "./ParsePreview";
+import { quickAddTask } from "./quick-add";
 import { TaskSyntaxHelp } from "./TaskSyntaxHelp";
 import { TaskRow } from "./TaskRow";
 import { TaskDetails, preloadTaskNotes } from "./TaskDetails";
@@ -106,7 +104,6 @@ export function TaskWorkspace({
   const loading = useTasks((s) => s.loading);
   const error = useTasks((s) => s.error);
   const loadTasks = useTasks((s) => s.loadTasks);
-  const addTask = useTasks((s) => s.addTask);
   const updateTask = useTasks((s) => s.updateTask);
   const projects = useProjects((s) => s.projects);
   const loadingProjects = useProjects((s) => s.loadingProjects);
@@ -260,35 +257,11 @@ export function TaskWorkspace({
     if (!parsed.title.trim() || adding) return;
     setAdding(true);
     try {
-      const now = new Date();
-      const current = parseTaskInput(quickTitle, { now, projects, ignore });
-      const planned = blockTimes(current, now);
-      const fields = {
+      await quickAddTask(quickTitle, {
+        projects,
+        ignore,
         projectId: typeof scope === "number" ? scope : null,
-        ...parsedToTaskFields(current, now),
-        ...(planned && current.estimateMinutes === undefined
-          ? { estimateMinutes: minutesBetween(planned.start, planned.end) }
-          : {}),
-      };
-      const id = await addTask(current.title, fields);
-      const destination = projects.find((p) => p.id === fields.projectId);
-      if (planned) {
-        // addTask mints its own uid and publishes the created row before resolving.
-        const newTask = useTasks.getState().tasks.find((task) => task.id === id);
-        try {
-          if (!newTask?.uid) throw new Error("Created task is unavailable");
-          await useTimeblocks.getState().addTimeblock(current.tags[0] || "", planned.start, planned.end, current.title, {
-            taskUid: newTask.uid,
-            projectUid: destination?.uid,
-          });
-          toast(`Task added and planned for ${format(planned.start, "EEE")} ${current.tokens.find((token) => token.kind === "block")!.label}`);
-        } catch {
-          // The task already exists: clear the input so retrying cannot duplicate it.
-          toast.error("Task added, but its calendar block could not be saved");
-        }
-      } else if (current.projectId !== undefined && current.projectId !== (typeof scope === "number" ? scope : null)) {
-        if (destination) toast(`Added to ${destination.title}`);
-      }
+      });
       setQuickTitle("");
       setIgnore([]);
       inputRef.current?.focus();
@@ -336,8 +309,8 @@ export function TaskWorkspace({
       <div className="flex min-w-0 items-start gap-5">
         {/* Without both lists the counts here would read as real zeros. */}
         {!tasksFailed && !projectsFailed && <ProjectRail {...navigationProps} />}
-        {/* Phones get one to-do list with projects as filter chips; larger
-            screens keep the rail beside a card. */}
+        {/* Narrower screens get projects as filter chips instead of the rail.
+            Phones have a screen of their own: components/mobile/MobileTasks. */}
         <main className="min-w-0 flex-1 lg:rounded-2xl lg:border lg:bg-card lg:p-5 lg:shadow-xs">
           {!tasksFailed && !projectsFailed && <ProjectChips {...navigationProps} />}
           <header className="mb-5 flex items-start gap-3 lg:mb-6">
@@ -460,12 +433,7 @@ export function TaskWorkspace({
               {!archived && (
                 <form
                   onSubmit={addQuickTask}
-                  className={cn(
-                    "mb-6 rounded-xl bg-muted/60 p-1 focus-within:ring-2 focus-within:ring-primary/40",
-                    // Phones: a composer floating just above the dock, in
-                    // thumb reach however long the list grows.
-                    "max-md:fixed max-md:inset-x-3 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:z-20 max-md:mb-0 max-md:rounded-2xl max-md:border max-md:bg-card/95 max-md:shadow-lg max-md:backdrop-blur-xl",
-                  )}
+                  className="mb-6 rounded-xl bg-muted/60 p-1 focus-within:ring-2 focus-within:ring-primary/40"
                 >
                   <div className="flex min-w-0 items-center gap-1 pl-2">
                     <Plus
@@ -556,8 +524,6 @@ export function TaskWorkspace({
                   }
                 />
               </div>
-              {/* Keeps the last rows clear of the floating composer. */}
-              {!archived && <div className="h-20 md:hidden" aria-hidden />}
             </>
           )}
         </main>

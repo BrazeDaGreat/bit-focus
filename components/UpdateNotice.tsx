@@ -39,6 +39,8 @@ export default function UpdateNotice(): null {
             id: "app-update",
             icon: <RefreshCw className="size-4" />,
             duration: Infinity,
+            // Closing it is fine: the next visit offers the update again.
+            closeButton: true,
             action: {
               label: "Reload",
               onClick: () => applyUpdate(registration, container, reloadApp),

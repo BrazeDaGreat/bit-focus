@@ -48,10 +48,11 @@ import UpdateNotice from "@/components/UpdateNotice";
 import ProblemScreen, { PRIMARY_BUTTON, QUIET_BUTTON } from "@/components/ProblemScreen";
 import TimerResumeNotice from "@/components/TimerResumeNotice";
 import StorageCare from "@/components/StorageCare";
-import MobileDock, { DOCK_SPACER_CLASS } from "@/components/MobileDock";
+import PhoneHeader from "@/components/mobile/PhoneHeader";
+import PhoneTabs from "@/components/mobile/PhoneTabs";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import { useIsPhone } from "@/hooks/useIsPhone";
 import { writeProfileHint } from "@/lib/profileHint";
 import { reloadApp } from "@/lib/app-reload";
 import db from "@/lib/db";
@@ -65,8 +66,20 @@ const Onboarding = dynamic(() => import("@/components/onboarding/Onboarding"), {
   loading: () => <BootSplash />,
 });
 
-/** Bottom toast offset on phones: dock height, safe area, and a little air. */
-const DOCK_TOAST_OFFSET = "calc(4.75rem + env(safe-area-inset-bottom))";
+/** Phones: toasts drop in from the top, because Start lives at the bottom. */
+const PHONE_TOAST_OFFSET = { top: "calc(0.5rem + env(safe-area-inset-top))" };
+
+/** Sonner's own type and buttons are sized for a mouse. */
+const PHONE_TOAST_CLASSES = {
+  toast: "!text-base !rounded-2xl !py-2 !min-h-16",
+  description: "!text-sm !text-muted-foreground",
+  actionButton: "!h-12 !rounded-xl !px-4 !text-base",
+  cancelButton: "!h-12 !rounded-xl !px-4 !text-base",
+  closeButton: "!size-8",
+};
+
+/** The Focus page's control dock runs along the bottom edge; toasts sit above it. */
+const FOCUS_TOAST_OFFSET = { bottom: "5.5rem" };
 
 /** How long the first database read may take before we say something. */
 const SLOW_LOAD_MS = 8000;
@@ -178,7 +191,7 @@ export default function AppShell({
   const loadConfig = useConfig((s) => s.loadConfig);
   const bootstrapping = useSync((s) => s.bootstrapping);
   const pathname = usePathname();
-  const isMobile = useIsMobile();
+  const isPhone = useIsPhone();
 
   // Only the home page is prepared for server rendering (its data-dependent
   // parts sit behind fixed-size placeholders). Every other page keeps reading
@@ -295,22 +308,51 @@ export default function AppShell({
       <UpdateNotice />
       <TimerResumeNotice />
       <StorageCare />
-      <AppSidebar />
+      {/* Until hydration only CSS knows the screen, so both frames are in the
+          HTML and one is hidden; after that only the right one is mounted. */}
+      {isPhone !== true && (
+        <div className="contents phone:hidden">
+          <AppSidebar />
+        </div>
+      )}
       <GlobalShortcuts />
       <div
         className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
       >
-        <TopBar />
+        {isPhone !== true && (
+          <div className="contents phone:hidden">
+            <TopBar />
+          </div>
+        )}
+        {isPhone !== false && (
+          <div className="contents desk:hidden">
+            <PhoneHeader />
+          </div>
+        )}
         {showPage ? children : null}
-        {/* Keeps the end of every page clear of the mobile dock. */}
-        <div className={DOCK_SPACER_CLASS} aria-hidden="true" />
+        {/* Keeps the end of every page clear of the phone tab bar. */}
+        {isPhone !== false && (
+          <div
+            className="h-[calc(var(--phone-tabs)+env(safe-area-inset-bottom))] shrink-0 desk:hidden"
+            aria-hidden="true"
+          />
+        )}
       </div>
-      <MobileDock />
-      {/* Toasts rise above the dock on phones instead of covering it. */}
-      <Toaster
-        mobileOffset={{ bottom: DOCK_TOAST_OFFSET }}
-        offset={isMobile ? { bottom: DOCK_TOAST_OFFSET } : undefined}
-      />
+      {isPhone !== false && (
+        <div className="contents desk:hidden">
+          <PhoneTabs />
+        </div>
+      )}
+      {isPhone ? (
+        <Toaster
+          position="top-center"
+          offset={PHONE_TOAST_OFFSET}
+          mobileOffset={PHONE_TOAST_OFFSET}
+          toastOptions={{ classNames: PHONE_TOAST_CLASSES }}
+        />
+      ) : (
+        <Toaster offset={pathname === "/focus" ? FOCUS_TOAST_OFFSET : undefined} />
+      )}
       {awaitingProfile && <BootSplash overlay slow={slow} />}
     </>
   );
