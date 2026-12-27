@@ -79,12 +79,12 @@ export function EmptyThread({
           <Sparkles className="size-5 text-primary" />
         </div>
         <h2 className="mt-4 text-base font-semibold tracking-tight">
-          {configured ? "Ask about your focus" : "Connect an endpoint"}
+          {configured ? "Ask about your focus" : "Set up AI"}
         </h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
           {configured
             ? "The assistant can read your sessions, projects, and timer, and can act on them with your approval."
-            : "Add any OpenAI-compatible endpoint and key — Groq, OpenAI, OpenRouter, or your own Ollama."}
+            : "Add an OpenAI-compatible endpoint and key, then choose a default model in AI settings."}
         </p>
         <Button
           onClick={configured ? onNew : onOpenSettings}
@@ -490,7 +490,7 @@ export function Thread({
             >
               <AlertCircle className="size-4 shrink-0 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">
-                Add an endpoint and key in settings to start chatting.
+                Add an endpoint and key, and choose a model in settings to start chatting.
               </span>
             </button>
           ) : (

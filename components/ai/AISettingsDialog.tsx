@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Eye, EyeOff, RefreshCw, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAIChat } from "@/hooks/useAIChat";
-import { DEFAULT_BASE_URL, DEFAULT_MODEL_ID, ENDPOINT_PRESETS, findPresetForUrl, isLocalEndpoint } from "@/lib/ai-models";
+import { DEFAULT_BASE_URL, ENDPOINT_PRESETS, findPresetForUrl, formatModelName, isLocalEndpoint } from "@/lib/ai-models";
 import { buildContext, type ContextInput } from "@/lib/ai-context";
 import { toast } from "sonner";
 import { DEFAULT_CONTEXT } from "./chat-shared";
@@ -44,7 +44,7 @@ export function SettingsDialog({
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [defaultModelId, setDefaultModelId] = useState(DEFAULT_MODEL_ID);
+  const [defaultModelId, setDefaultModelId] = useState("");
   const [customPrompt, setCustomPrompt] = useState("");
   const [contextEnabled, setContextEnabled] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
@@ -56,7 +56,7 @@ export function SettingsDialog({
     setApiKey(
       aiConfig.apiKey || aiConfig.groqApiKey || aiConfig.googleApiKey || ""
     );
-    setDefaultModelId(aiConfig.defaultModelId || DEFAULT_MODEL_ID);
+    setDefaultModelId(aiConfig.defaultModelId || "");
     setCustomPrompt(aiConfig.customPrompt || "");
     setContextEnabled(aiConfig.customContextEnabled || false);
   }, [aiConfig, open]);
@@ -67,17 +67,14 @@ export function SettingsDialog({
   const applyPreset = (id: string) => {
     const found = ENDPOINT_PRESETS.find((p) => p.id === id);
     if (!found) return;
+    if (found.baseUrl !== baseUrl) setDefaultModelId("");
     setBaseUrl(found.baseUrl);
-    if (found.defaultModel) setDefaultModelId(found.defaultModel);
   };
 
   const handleFetch = async () => {
     const list = await fetchModels(baseUrl, apiKey);
     if (list.length > 0) {
       toast.success(`Found ${list.length} models`);
-      if (!list.some((m) => m.id === defaultModelId)) {
-        setDefaultModelId(list[0].id);
-      }
     }
   };
 
@@ -103,7 +100,7 @@ export function SettingsDialog({
   const filteredModels = useMemo(() => {
     const term = modelQuery.trim().toLowerCase();
     return term
-      ? models.filter((m) => m.id.toLowerCase().includes(term))
+      ? models.filter((m) => m.id.toLowerCase().includes(term) || m.name.toLowerCase().includes(term) || formatModelName(m.id).toLowerCase().includes(term))
       : models;
   }, [models, modelQuery]);
 
@@ -231,6 +228,7 @@ export function SettingsDialog({
               <Label htmlFor="model-search" className="text-xs">
                 Default model
               </Label>
+              {!defaultModelId && <p className="text-[11px] text-muted-foreground">Choose a model to use AI features.</p>}
               <Input
                 id="model-search"
                 value={modelQuery}
@@ -247,15 +245,16 @@ export function SettingsDialog({
                   filteredModels.map((model) => (
                     <button
                       key={model.id}
+                      title={model.id}
                       onClick={() => setDefaultModelId(model.id)}
                       className={cn(
-                        "shrink-0 truncate rounded-lg px-2 py-2 text-left font-mono text-xs leading-5 transition-colors",
+                        "shrink-0 truncate rounded-lg px-2 py-2 text-left text-xs leading-5 transition-colors",
                         defaultModelId === model.id
                           ? "bg-primary/12 text-foreground"
                           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                       )}
                     >
-                      {model.id}
+                      {formatModelName(model.id)}
                     </button>
                   ))
                 )}

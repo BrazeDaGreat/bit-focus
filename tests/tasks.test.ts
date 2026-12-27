@@ -257,6 +257,47 @@ test("multiple focus sessions count only the selected task and completion/trash 
   assert.equal(matchesTask(task, { projectId: null, date: "undated" }), true);
 });
 
+test("batch tasks publish once and cannot partially save into a missing or archived project", async () => {
+  await db.open();
+  const { addTasks } = useTasks.getState();
+  await db.projects.add({ ...project, id: 10, uid: "other" });
+  const drafts = Array.from({ length: 40 }, (_, i) => ({
+    title: ` Task ${i} `, description: `Details ${i}`, projectId: i < 20 ? 10 : 12, estimateMinutes: i * 5,
+  }));
+  await assert.rejects(addTasks(drafts));
+  await db.projects.add({ ...project, id: 12, status: "Closed" });
+  await assert.rejects(addTasks(drafts));
+  await db.projects.update(12, { status: "Active" });
+  await assert.rejects(addTasks([...drafts, { ...drafts[0], title: " " }]));
+  // Force an IndexedDB unique-index error partway through bulkAdd.
+  const duplicateUid = (_key: unknown, row: Task) => {
+    if (row.title === "Task 5" || row.title === "Task 21") row.uid = "duplicate";
+  };
+  db.tasks.hook("creating", duplicateUid);
+  try {
+    await assert.rejects(addTasks(drafts), /ConstraintError/);
+  } finally {
+    db.tasks.hook("creating").unsubscribe(duplicateUid);
+  }
+  assert.equal(await db.tasks.count(), 0);
+  assert.deepEqual(useTasks.getState().tasks, []);
+
+  let updates = 0;
+  const unsubscribe = useTasks.subscribe(() => updates++);
+  try {
+    await addTasks(drafts);
+  } finally {
+    unsubscribe();
+  }
+  const rows = useTasks.getState().tasks;
+  assert.equal(updates, 1);
+  assert.equal(rows.length, 40);
+  assert.equal(new Set(rows.map((row) => row.uid)).size, 40);
+  assert.ok(rows.every((row, i) => row.projectId === drafts[i].projectId && row.estimateMinutes === i * 5 &&
+    row.title === `Task ${i}` && row.description === `Details ${i}`));
+  assert.deepEqual(await db.tasks.toArray(), rows);
+});
+
 test("task CRUD rejects invalid edits, restores trash, and preserves stable identities", async () => {
   await db.open();
   const id = await useTasks

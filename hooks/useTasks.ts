@@ -5,6 +5,10 @@ import type { Task, TaskFilter, TaskCriteria } from "@/lib/tasks";
 import { taskSuccessor, validTaskRecurrence } from "@/lib/tasks";
 import { noteChange } from "@/lib/sync/tracker";
 
+type BatchTask = Pick<Task, "title" | "description" | "dueDate" | "dueDay" | "dueTime" | "estimateMinutes"> & {
+  projectId: number | null;
+};
+
 interface TasksState {
   tasks: Task[];
   filters: TaskFilter[];
@@ -12,6 +16,7 @@ interface TasksState {
   error: string | null;
   loadTasks: () => Promise<void>;
   addTask: (title: string, defaults?: Partial<Task>) => Promise<number>;
+  addTasks: (drafts: BatchTask[]) => Promise<void>;
   updateTask: (id: number, updates: Partial<Task>) => Promise<void>;
   updateMany: (ids: number[], updates: Partial<Task>) => Promise<void>;
   toggleStar: (id: number) => Promise<void>;
@@ -29,6 +34,24 @@ function validateTaskFields(fields: Partial<Task>) {
   }
   if (fields.recurrence != null && !validTaskRecurrence(fields.recurrence))
     throw new Error("Choose a valid repeat rule");
+}
+
+function newTask(title: string, defaults: Partial<Task>): Task {
+  if (!title.trim()) throw new Error("Enter a task title");
+  validateTaskFields(defaults);
+  const now = new Date();
+  return {
+    description: "",
+    tags: [],
+    estimateMinutes: 0,
+    priority: 0,
+    order: now.getTime(),
+    ...defaults,
+    title: title.trim(),
+    uid: crypto.randomUUID(),
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export async function ensureTaskMigration() {
@@ -72,21 +95,7 @@ export const useTasks = create<TasksState>((set, get) => ({
     }
   },
   addTask: async (title, defaults = {}) => {
-    if (!title.trim()) throw new Error("Enter a task title");
-    validateTaskFields(defaults);
-    const now = new Date();
-    const task: Task = {
-      description: "",
-      tags: [],
-      estimateMinutes: 0,
-      priority: 0,
-      order: Date.now(),
-      ...defaults,
-      title: title.trim(),
-      uid: crypto.randomUUID(),
-      createdAt: now,
-      updatedAt: now,
-    };
+    const task = newTask(title, defaults);
     const id = await db.transaction("rw", db.tasks, async () => {
       if (task.parentId != null) {
         const parent = await db.tasks.get(task.parentId);
@@ -98,6 +107,22 @@ export const useTasks = create<TasksState>((set, get) => ({
     });
     set((state) => ({ tasks: [...state.tasks, { ...task, id }] }));
     return id;
+  },
+  addTasks: async (drafts) => {
+    if (!drafts.length) return;
+    const tasks = drafts.map(({ title, projectId, description, dueDate, dueDay, dueTime, estimateMinutes }) =>
+      newTask(title, { projectId, description, dueDate, dueDay, dueTime, estimateMinutes }),
+    );
+    // A project can be archived or deleted while the user reviews the drafts.
+    const ids = await db.transaction("rw", db.projects, db.tasks, async () => {
+      const destinations = new Set(drafts.map((draft) => draft.projectId));
+      const projects = await db.projects.bulkGet([...destinations].filter((id) => id !== null));
+      if (projects.some((project) => !project || project.status === "Closed"))
+        throw new Error("Choose an available project");
+      return db.tasks.bulkAdd(tasks, { allKeys: true });
+    });
+    const added = tasks.map((task, index) => ({ ...task, id: ids[index] }));
+    set((state) => ({ tasks: [...state.tasks, ...added] }));
   },
   updateTask: async (id, updates) => get().updateMany([id], updates),
   updateMany: async (ids, updates) => {

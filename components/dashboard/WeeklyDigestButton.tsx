@@ -12,7 +12,7 @@ import { useFocus } from "@/hooks/useFocus";
 import { useTasks } from "@/hooks/useTasks";
 import { useNotes } from "@/hooks/useNotes";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
-import { DEFAULT_BASE_URL, DEFAULT_MODEL_ID, isLocalEndpoint } from "@/lib/ai-models";
+import { DEFAULT_BASE_URL, isLocalEndpoint } from "@/lib/ai-models";
 import { buildWeeklyDigest } from "@/lib/ai-digest";
 import { isTrashed, noteHref } from "@/lib/notes";
 
@@ -99,7 +99,7 @@ export default function WeeklyDigestButton() {
   // Same endpoint/key fallbacks and keyless-local configuration as AI Chat.
   const baseUrl = aiConfig?.baseUrl || DEFAULT_BASE_URL;
   const apiKey = aiConfig?.apiKey || aiConfig?.groqApiKey || aiConfig?.googleApiKey || "";
-  const modelId = aiConfig?.defaultModelId || DEFAULT_MODEL_ID;
+  const modelId = aiConfig?.defaultModelId || "";
   const configured = Boolean(aiConfig && modelId.trim() && baseUrl.trim() && (apiKey.trim() || isLocalEndpoint(baseUrl)));
   const offline = !online && typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname);
 
