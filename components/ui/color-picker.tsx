@@ -4,7 +4,7 @@
  * A compact, dependency-free color picker built on the shadcn/Radix Popover.
  * Neither shadcn/ui nor Radix ships a color primitive, so this provides a
  * consistent, theme-aware control: a curated palette of swatches for quick
- * picks plus a native color input for anything in between.
+ * picks plus editable hexadecimal and RGB controls for anything in between.
  *
  * The value is a hex string (e.g. `#3b82f6`). The trigger shows the current
  * swatch and its hex in monospace, matching the app's data-display idiom.
@@ -65,6 +65,7 @@ export default function ColorPicker({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const current = normalizeHex(value) ?? "#3b82f6";
+  const [hexInput, setHexInput] = useState(current);
 
   const pick = (hex: string) => {
     onChange(hex);
@@ -72,7 +73,7 @@ export default function ColorPicker({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) setHexInput(current); }}>
       <PopoverTrigger asChild>
         <button
           id={id}
@@ -113,26 +114,25 @@ export default function ColorPicker({
           })}
         </div>
 
-        <div className="mt-3 flex items-center gap-2 border-t pt-3">
-          <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-full border border-black/10">
-            <span
-              className="block size-full"
-              style={{ backgroundColor: current }}
-            />
-            <input
-              type="color"
-              value={current}
-              onChange={(e) => onChange(e.target.value)}
-              className="absolute inset-0 cursor-pointer opacity-0"
-              aria-label="Custom color"
-            />
+        <div className="mt-3 space-y-2 border-t pt-3">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="size-7 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: current }} />
+            <span>Hex</span>
+            <input aria-label="Custom color" value={hexInput} maxLength={7} spellCheck={false}
+              onChange={(event) => { const next = event.target.value; setHexInput(next); const hex = normalizeHex(next); if (hex) onChange(hex); }}
+              aria-invalid={!!hexInput && !normalizeHex(hexInput)}
+              className="h-8 min-w-0 flex-1 rounded-md bg-muted px-2 font-mono text-xs uppercase text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           </label>
-          <span className="text-xs text-muted-foreground">
-            Custom —{" "}
-            <span className="font-mono uppercase tracking-wide text-foreground">
-              {current}
-            </span>
-          </span>
+          {(["Red", "Green", "Blue"] as const).map((channel, index) => {
+            const amount = parseInt(current.slice(1 + index * 2, 3 + index * 2), 16);
+            return <label key={channel} className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="w-8">{channel}</span>
+              <input type="range" min={0} max={255} value={amount} aria-label={channel}
+                onChange={(event) => { const hex = current.slice(0, 1 + index * 2) + Number(event.target.value).toString(16).padStart(2, "0") + current.slice(3 + index * 2); onChange(hex); setHexInput(hex); }}
+                className="min-w-0 flex-1 accent-primary" />
+              <span className="w-6 text-right font-mono tabular-nums">{amount}</span>
+            </label>;
+          })}
         </div>
       </PopoverContent>
     </Popover>

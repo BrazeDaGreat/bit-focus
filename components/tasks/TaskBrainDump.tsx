@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowLeft, CalendarPlus, Clock3, LoaderCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { useAIChat } from "@/hooks/useAIChat";
 import type { Project } from "@/hooks/useProjects";
@@ -286,6 +288,68 @@ interface DraftRowProps {
   update: (patch: Partial<ReviewTask>) => void;
 }
 
+function DraftTimePicker({ value, onChange, disabled, number }: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  number: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hour, setHour] = useState("12");
+  const [minute, setMinute] = useState("00");
+  const [period, setPeriod] = useState<"AM" | "PM">("AM");
+  const hour24 = value ? Number(value.slice(0, 2)) : 0;
+  const display = value ? `${hour24 % 12 || 12}:${value.slice(3, 5)} ${hour24 >= 12 ? "PM" : "AM"}` : "Add time";
+  const valid = /^\d{1,2}$/.test(hour) && Number(hour) >= 1 && Number(hour) <= 12 && /^\d{1,2}$/.test(minute) && Number(minute) <= 59;
+  const save = () => {
+    if (!valid) return;
+    const hours = Number(hour) % 12 + (period === "PM" ? 12 : 0);
+    onChange(`${String(hours).padStart(2, "0")}:${String(Number(minute)).padStart(2, "0")}`);
+    setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={(next) => {
+      setOpen(next);
+      if (next) { setHour(String(hour24 % 12 || 12)); setMinute(value ? value.slice(3, 5) : "00"); setPeriod(hour24 >= 12 ? "PM" : "AM"); }
+    }}>
+      <PopoverTrigger asChild>
+        <button type="button" disabled={disabled} aria-label={`Task ${number} time: ${value ? display : "No time"}`}
+          className="flex h-8 items-center gap-1.5 rounded-lg bg-background/70 px-2 text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+          <Clock3 className="size-3.5 text-muted-foreground" />
+          <span>{display}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={10} className="w-64 rounded-xl p-3">
+        <form onSubmit={(event) => { event.preventDefault(); save(); }}>
+        <p className="text-xs font-medium">Deadline time</p>
+        <div className="mt-2 flex items-end gap-2">
+          <label className="min-w-0 flex-1 text-[11px] text-muted-foreground">Hour
+            <input type="text" inputMode="numeric" maxLength={2} value={hour} onChange={(event) => setHour(event.target.value.replace(/\D/g, ""))}
+              aria-invalid={!!hour && (Number(hour) < 1 || Number(hour) > 12)}
+              className="mt-1 h-9 w-full rounded-lg bg-muted px-2 text-center font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+          </label>
+          <span className="pb-2 font-medium text-muted-foreground">:</span>
+          <label className="min-w-0 flex-1 text-[11px] text-muted-foreground">Minute
+            <input type="text" inputMode="numeric" maxLength={2} value={minute} onChange={(event) => setMinute(event.target.value.replace(/\D/g, ""))}
+              aria-invalid={!!minute && Number(minute) > 59}
+              className="mt-1 h-9 w-full rounded-lg bg-muted px-2 text-center font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+          </label>
+          <div role="group" aria-label="Time of day" className="flex h-9 rounded-lg bg-muted p-0.5">
+            {(["AM", "PM"] as const).map((option) => <button key={option} type="button" aria-pressed={period === option} onClick={() => setPeriod(option)}
+              className={cn("rounded-md px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary", period === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{option}</button>)}
+          </div>
+        </div>
+        {!valid && <p className="mt-2 text-xs text-destructive">Enter an hour from 1–12 and a minute from 0–59.</p>}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">Clear</button>
+          <button type="submit" disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">Set time</button>
+        </div>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function DraftRow({ task, disabled, update }: DraftRowProps) {
   const { number } = task;
   const [showDeadline, setShowDeadline] = useState(!!task.day);
@@ -331,10 +395,11 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
               onChange={(event) => update({ estimate: event.target.value })} />
           </label>
           {showDeadline && <>
-            <input type="date" className="min-w-0 rounded-lg bg-background p-1" aria-label={`Task ${number} deadline`} value={task.day}
-              onChange={(event) => update({ day: event.target.value, ...(!event.target.value && { time: "" }) })} />
-            <input type="time" disabled={!task.day} className="min-w-0 rounded-lg bg-background p-1 disabled:opacity-50" aria-label={`Task ${number} time`} value={task.time}
-              onChange={(event) => update({ time: event.target.value })} />
+            <DatePicker label={`Task ${number} deadline`} value={task.day} placeholder="Add date"
+              onChange={(day) => update({ day })} onClear={() => update({ day: "", time: "" })}
+              className="h-8 w-auto border-0 bg-background/70 px-2 text-xs shadow-none" />
+            <DraftTimePicker number={number} value={task.time} disabled={disabled || !task.included || !task.day}
+              onChange={(time) => update({ time })} />
           </>}
         </div>
       </fieldset>

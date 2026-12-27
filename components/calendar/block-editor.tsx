@@ -164,6 +164,8 @@ export function BlockEditor({
   );
   const newTag = tagQuery.trim();
   const valid =
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(endTime) &&
     isValid(start) &&
     isValid(end) &&
     end > start &&
@@ -489,7 +491,9 @@ export function BlockEditor({
               <input
                 id="block-start-time"
                 aria-label="Start time"
-                type="time"
+                type="text"
+                placeholder="HH:MM"
+                pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
                 className={cn(FIELD, "px-2 font-mono text-xs tabular-nums")}
                 value={startTime}
                 required
@@ -506,7 +510,9 @@ export function BlockEditor({
               <input
                 id="block-end-time"
                 aria-label="End time"
-                type="time"
+                type="text"
+                placeholder="HH:MM"
+                pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
                 className={cn(FIELD, "px-2 font-mono text-xs tabular-nums")}
                 value={endTime}
                 required
@@ -521,7 +527,7 @@ export function BlockEditor({
           )}
           {!valid && (
             <p className="text-xs text-destructive">
-              Choose an end after the start and valid repeat dates.
+              Enter times in 24-hour HH:MM format, with an end after the start and valid repeat dates.
             </p>
           )}
           <fieldset className="space-y-2">

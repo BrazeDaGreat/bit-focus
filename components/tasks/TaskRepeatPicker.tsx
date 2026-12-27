@@ -3,6 +3,7 @@
 import { Repeat2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { describeTaskRecurrence, type TaskRecurrence } from "@/lib/tasks";
@@ -21,10 +22,9 @@ export function TaskRepeatPicker({ value, baseDate, onChange }: {
       <span className={cn("min-w-0 flex-1 truncate", !value && "text-muted-foreground")}>{value ? describeTaskRecurrence(value) : "Does not repeat"}</span>
     </PopoverTrigger>
     <PopoverContent align="start" aria-label="Task repeat" className="w-[min(19rem,calc(100vw-2rem))] space-y-3 rounded-2xl p-3 shadow-xs motion-reduce:animate-none">
-      <label className="block space-y-1.5 text-xs text-muted-foreground">
+      <div className="space-y-1.5 text-xs text-muted-foreground">
         <span>Repeat</span>
-        <select aria-label="Repeat frequency" value={value?.freq ?? "none"} className={`${field} w-full text-foreground`} onChange={(event) => {
-          const freq = event.target.value;
+        <Select value={value?.freq ?? "none"} onValueChange={(freq) => {
           onChange(freq === "none" ? null : {
             freq: freq as TaskRecurrence["freq"],
             ...(value?.until ? { until: value.until } : {}),
@@ -32,13 +32,16 @@ export function TaskRepeatPicker({ value, baseDate, onChange }: {
             ...(freq === "monthly" ? { dayOfMonth: base.getDate() } : {}),
           });
         }}>
-          <option value="none">Does not repeat</option>
-          <option value="daily">Daily</option>
-          <option value="weekdays">Weekdays</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-        </select>
-      </label>
+          <SelectTrigger aria-label="Repeat frequency" className={`${field} w-full border-0 text-foreground`}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Does not repeat</SelectItem>
+            <SelectItem value="daily">Daily</SelectItem>
+            <SelectItem value="weekdays">Weekdays</SelectItem>
+            <SelectItem value="weekly">Weekly</SelectItem>
+            <SelectItem value="monthly">Monthly</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       {value && <>
         {value.freq !== "weekdays" && <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           Every
