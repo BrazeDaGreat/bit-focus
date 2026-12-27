@@ -17,7 +17,6 @@ export interface EndpointPreset {
 }
 
 export const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
-export const DEFAULT_MODEL_ID = "llama-3.3-70b-versatile";
 
 /** Turn an API model ID into a readable label without changing the ID itself. */
 export function formatModelName(id: string): string {

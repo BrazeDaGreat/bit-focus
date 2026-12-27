@@ -30,7 +30,7 @@ import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useTag } from "@/hooks/useTag";
 import { usePomo } from "@/hooks/PomoContext";
-import { DEFAULT_BASE_URL, DEFAULT_MODEL_ID, isLocalEndpoint } from "@/lib/ai-models";
+import { DEFAULT_BASE_URL, isLocalEndpoint } from "@/lib/ai-models";
 import { type ContextInput } from "@/lib/ai-context";
 import type { AIChat } from "@/lib/db";
 import { type UIMessage as Message } from "ai";
@@ -68,7 +68,7 @@ export default function AIPage(): JSX.Element {
 
   const [activeChat, setActiveChat] = useState<AIChat | null>(null);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
-  const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
+  const [modelId, setModelId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -94,13 +94,13 @@ export default function AIPage(): JSX.Element {
   ]);
 
   useEffect(() => {
-    if (aiConfig?.defaultModelId) setModelId(aiConfig.defaultModelId);
+    setModelId(aiConfig?.defaultModelId || "");
   }, [aiConfig?.defaultModelId]);
 
   const baseUrl = aiConfig?.baseUrl || DEFAULT_BASE_URL;
   const apiKey =
     aiConfig?.apiKey || aiConfig?.groqApiKey || aiConfig?.googleApiKey || "";
-  const configured = Boolean(baseUrl && (apiKey || isLocalEndpoint(baseUrl)));
+  const configured = Boolean(modelId.trim() && baseUrl && (apiKey || isLocalEndpoint(baseUrl)));
 
   const rewardDiscount = getTotalDiscount();
   const contextInput: ContextInput = useMemo(
@@ -142,11 +142,11 @@ export default function AIPage(): JSX.Element {
       const msgs = await loadMessages(chat.id);
       setActiveMessages(msgs);
       setActiveChat(chat);
-      setModelId(chat.modelId || DEFAULT_MODEL_ID);
+      setModelId(chat.modelId || aiConfig?.defaultModelId || "");
       setLoadingMessages(false);
       setHistoryOpen(false);
     },
-    [loadMessages]
+    [loadMessages, aiConfig?.defaultModelId]
   );
 
   const startChat = useCallback(async () => {

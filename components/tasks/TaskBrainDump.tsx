@@ -9,7 +9,7 @@ import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { useAIChat } from "@/hooks/useAIChat";
 import type { Project } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
-import { DEFAULT_BASE_URL, DEFAULT_MODEL_ID, isLocalEndpoint } from "@/lib/ai-models";
+import { DEFAULT_BASE_URL, isLocalEndpoint } from "@/lib/ai-models";
 import { draftBatchFor, draftFields, groupDrafts, MAX_DUMP_LENGTH, projectKey, type DraftGroup, type ReviewTask } from "@/lib/task-drafts";
 import { dateInput, parseLoggedMinutes } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
@@ -45,7 +45,7 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
 
   const baseUrl = config?.baseUrl || DEFAULT_BASE_URL;
   const apiKey = config?.apiKey || config?.groqApiKey || config?.googleApiKey || "";
-  const modelId = config?.defaultModelId || DEFAULT_MODEL_ID;
+  const modelId = config?.defaultModelId || "";
   const configured = !!config && !!modelId.trim() && (!!apiKey.trim() || isLocalEndpoint(baseUrl));
 
   useEffect(() => {
@@ -231,7 +231,7 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
           </>
         ) : config && !configured ? (
           <>
-            <p className="text-xs text-muted-foreground">Set up your AI provider first.</p>
+            <p className="text-xs text-muted-foreground">Set up your AI provider and choose a default model first.</p>
             <Link href="/ai" target="_blank" className={primary}>Open AI Chat</Link>
           </>
         ) : (

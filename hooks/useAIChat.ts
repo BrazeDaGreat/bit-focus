@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import db, { type AIChat, type AIConfig } from "@/lib/db";
-import { DEFAULT_MODEL_ID, DEFAULT_BASE_URL, FALLBACK_MODELS, type AIModel, isLocalEndpoint } from "@/lib/ai-models";
+import { DEFAULT_BASE_URL, FALLBACK_MODELS, type AIModel, isLocalEndpoint } from "@/lib/ai-models";
 import type { UIMessage as Message } from "ai";
 
 const DEFAULT_SYSTEM_PROMPT = `You are BIT Focus AI, a highly optimized assistant tuned for productivity coaching.
@@ -361,7 +361,7 @@ export const useAIChat = create<AIChatState>((set, get) => ({
         googleApiKey: "",
         customContextEnabled: false,
         customPrompt: DEFAULT_SYSTEM_PROMPT,
-        defaultModelId: DEFAULT_MODEL_ID,
+        defaultModelId: "",
       };
       await db.aiConfig.put(defaultConfig);
       set({ aiConfig: defaultConfig });
@@ -378,7 +378,7 @@ export const useAIChat = create<AIChatState>((set, get) => ({
       googleApiKey: "",
       customContextEnabled: false,
       customPrompt: "",
-      defaultModelId: DEFAULT_MODEL_ID,
+      defaultModelId: "",
       ...current,
       ...partial,
     };
