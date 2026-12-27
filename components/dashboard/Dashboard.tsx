@@ -25,11 +25,18 @@ import {
   humanDuration,
   reduceSessions,
 } from "@/lib/utils";
-import { toast } from "sonner";
 import dynamic from "next/dynamic";
 
-import dayjs from "dayjs";
-import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
+import {
+  addDays,
+  addHours,
+  differenceInCalendarDays,
+  format,
+  isSameDay,
+  startOfDay,
+  startOfHour,
+  subDays,
+} from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   FaArrowRightLong,
@@ -43,6 +50,9 @@ import { useTag } from "@/hooks/useTag";
 import { ChevronLeft, ChevronRight, Tags } from "lucide-react";
 import { type JSX, type ReactNode, useState, useEffect, useMemo } from "react";
 import { useProjects } from "@/hooks/useProjects";
+import { useTimeblocks } from "@/hooks/useTimeblocks";
+import LoadError from "@/components/LoadError";
+import { saveFailed } from "@/lib/save-error";
 import { useTasks } from "@/hooks/useTasks";
 import { TaskRow } from "@/components/tasks/TaskRow";
 import { TaskWeeklyReview } from "@/components/tasks/TaskWeeklyReview";
@@ -64,8 +74,6 @@ import NowCard from "./NowCard";
 import StarredTasks from "./StarredTasks";
 import WeeklyDigestButton from "./WeeklyDigestButton";
 import { WeeklyGoals, useTagGoalMenu } from "./TagGoals";
-
-dayjs.extend(isSameOrAfter);
 
 // ── code-split, below-the-fold and on-demand pieces ─────────────────────────
 
@@ -90,11 +98,11 @@ const ManageTagsContent = dynamic(loadManageTagsContent, { ssr: false });
 /** Total focus seconds inside a half-open window [start, end). */
 function focusBetween(
   sessions: FocusSession[],
-  start: dayjs.Dayjs,
-  end: dayjs.Dayjs
+  start: Date,
+  end: Date
 ): number {
-  const from = start.valueOf();
-  const to = end.valueOf();
+  const from = start.getTime();
+  const to = end.getTime();
   return reduceSessions(
     sessions.filter((s) => {
       const t = new Date(s.startTime).getTime();
@@ -112,28 +120,52 @@ function percentChange(current: number, baseline: number): number | null {
 // ── Home Page ─────────────────────────────────────────────────────────────────
 
 export default function Dashboard(): JSX.Element {
-  const { loadFocusSessions } = useFocus();
-  const { loadTasks } = useTasks();
-  const { loadProjects } = useProjects();
   const featureProjects = useConfig((s) => s.featureToggles.projects);
+  const focusFailed = useFocus((s) => !!s.loadError && !s.focusSessions.length);
+  const tasksFailed = useTasks((s) => !!s.error && !s.tasks.length);
+  const projectsFailed = useProjects((s) => !!s.loadError && !s.projects.length);
+  const blocksFailed = useTimeblocks((s) => !!s.loadError && !s.timeblocks.length);
+  const dueFailed = featureProjects && (tasksFailed || projectsFailed);
 
   useEffect(() => {
-    loadFocusSessions();
-    loadTasks();
-    loadProjects();
-  }, [loadFocusSessions, loadTasks, loadProjects]);
+    void useFocus.getState().ensureLoaded();
+    void useTasks.getState().ensureLoaded();
+    void useProjects.getState().ensureLoaded();
+  }, []);
+
+  const failed = [
+    focusFailed && "focus history",
+    featureProjects && tasksFailed && "tasks",
+    featureProjects && projectsFailed && "projects",
+    blocksFailed && "time blocks",
+  ].filter((name): name is string => !!name);
+  const retryFailed = () =>
+    Promise.all([
+      focusFailed && useFocus.getState().loadFocusSessions(),
+      tasksFailed && useTasks.getState().loadTasks(),
+      projectsFailed && useProjects.getState().loadProjects(),
+      blocksFailed && useTimeblocks.getState().loadTimeblocks(),
+    ]);
+  const showDue = featureProjects && !dueFailed;
 
   return (
     <>
       {/* ── Zone 1: Now ── */}
+      {failed.length > 0 && (
+        <LoadError
+          className="mb-4"
+          what={`your ${new Intl.ListFormat("en-GB").format(failed)}`}
+          retry={retryFailed}
+        />
+      )}
       <div
         className={cn(
           "grid gap-4",
-          featureProjects ? "lg:grid-cols-[1.6fr_1fr]" : "lg:grid-cols-1"
+          showDue ? "lg:grid-cols-[1.6fr_1fr]" : "lg:grid-cols-1"
         )}
       >
-        <TodayPanel />
-        {featureProjects && <DuePanel />}
+        <TodayPanel failed={focusFailed} />
+        {showDue && <DuePanel />}
       </div>
 
       {/* ── Seam ── */}
@@ -145,25 +177,34 @@ export default function Dashboard(): JSX.Element {
       </div>
 
       {/* ── Zone 2: Review ── */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <TrendPanel />
-        <TagBreakdownPanel />
-      </div>
+      {focusFailed ? (
+        <LoadError
+          what="your focus history"
+          retry={() => useFocus.getState().loadFocusSessions()}
+        />
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <TrendPanel />
+            <TagBreakdownPanel />
+          </div>
 
-      <div className="mt-4">
-        <WeekReviewPanel />
-      </div>
+          <div className="mt-4">
+            <WeekReviewPanel />
+          </div>
 
-      <div className="mt-4">
-        <ConsistencyPanel />
-      </div>
+          <div className="mt-4">
+            <ConsistencyPanel />
+          </div>
+        </>
+      )}
     </>
   );
 }
 
 function ConsistencyPanel(): JSX.Element {
   const sessions = useFocus((s) => s.focusSessions);
-  const currentYear = dayjs().year();
+  const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const firstYear = useMemo(() => sessions.reduce((first, session) => {
     const startYear = new Date(session.startTime).getFullYear();
@@ -266,41 +307,43 @@ function Delta({
 
 // ── Today panel: the headline number plus the one action that matters ─────────
 
-function TodayPanel(): JSX.Element {
-  const { focusSessions, loadingFocusSessions } = useFocus();
+function TodayPanel({ failed }: { failed: boolean }): JSX.Element {
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
   const { state, start, pause } = usePomoStatus();
-  const { tag, savedTags } = useTag();
+  const tag = useTag((s) => s.tag);
+  const savedTags = useTag((s) => s.savedTags);
   const router = useRouter();
 
   const [tagColor, tagWantsWhite] = getTagColor(savedTags, tag ?? "");
 
   const totals = useMemo(() => {
-    const startOfToday = dayjs().startOf("day");
-    const now = dayjs();
+    const now = new Date();
+    const startOfToday = startOfDay(now);
 
-    const today = focusBetween(focusSessions, startOfToday, now.add(1, "day"));
+    const today = focusBetween(focusSessions, startOfToday, addDays(now, 1));
 
     // Today is compared against the recent daily average rather than yesterday:
     // a part-finished day always loses to a full one.
     const lastSevenDays = focusBetween(
       focusSessions,
-      startOfToday.subtract(7, "day"),
+      subDays(startOfToday, 7),
       startOfToday
     );
     const dailyAverage = lastSevenDays / 7;
 
-    const week = focusBetween(focusSessions, now.subtract(7, "day"), now);
+    const week = focusBetween(focusSessions, subDays(now, 7), now);
     const previousWeek = focusBetween(
       focusSessions,
-      now.subtract(14, "day"),
-      now.subtract(7, "day")
+      subDays(now, 14),
+      subDays(now, 7)
     );
 
-    const month = focusBetween(focusSessions, now.subtract(30, "day"), now);
+    const month = focusBetween(focusSessions, subDays(now, 30), now);
     const previousMonth = focusBetween(
       focusSessions,
-      now.subtract(60, "day"),
-      now.subtract(30, "day")
+      subDays(now, 60),
+      subDays(now, 30)
     );
 
     return {
@@ -325,7 +368,7 @@ function TodayPanel(): JSX.Element {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold tracking-tight">Today</h3>
-          {loadingFocusSessions ? (
+          {failed ? null : loadingFocusSessions ? (
             <Skeleton className="mt-3 h-12 w-40" />
           ) : (
             <p className="mt-2 font-mono text-4xl font-semibold tracking-tight sm:text-5xl">
@@ -336,7 +379,7 @@ function TodayPanel(): JSX.Element {
               )}
             </p>
           )}
-          {!loadingFocusSessions && (
+          {!failed && !loadingFocusSessions && (
             <div className="mt-2.5">
               <Delta
                 change={percentChange(totals.today, totals.dailyAverage)}
@@ -382,21 +425,25 @@ function TodayPanel(): JSX.Element {
       </div>
 
       {/* Supporting totals sit in a well so they read as context, not headlines */}
-      <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border">
-        <SupportStat
-          label="Last 7 days"
-          value={totals.week}
-          change={totals.weekChange}
-          loading={loadingFocusSessions}
-        />
-        <SupportStat
-          label="Last 30 days"
-          value={totals.month}
-          change={totals.monthChange}
-          loading={loadingFocusSessions}
-        />
-      </div>
-      <WeeklyGoals className="mt-3" />
+      {!failed && (
+        <>
+          <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border">
+            <SupportStat
+              label="Last 7 days"
+              value={totals.week}
+              change={totals.weekChange}
+              loading={loadingFocusSessions}
+            />
+            <SupportStat
+              label="Last 30 days"
+              value={totals.month}
+              change={totals.monthChange}
+              loading={loadingFocusSessions}
+            />
+          </div>
+          <WeeklyGoals className="mt-3" />
+        </>
+      )}
       <NowCard />
     </section>
   );
@@ -448,12 +495,12 @@ function hourLabel(hour: number): string {
  * from 9:40 to 11:10 counts toward 9am, 10am and 11am.
  */
 function addToHourGrid(grid: number[][], start: Date, end: Date): void {
-  let cursor = dayjs(start);
-  const stop = dayjs(end);
-  while (cursor.isBefore(stop)) {
-    const nextHour = cursor.startOf("hour").add(1, "hour");
-    const sliceEnd = nextHour.isBefore(stop) ? nextHour : stop;
-    grid[cursor.day()][cursor.hour()] += sliceEnd.diff(cursor, "second") / 60;
+  let cursor = start;
+  while (cursor < end) {
+    const nextHour = addHours(startOfHour(cursor), 1);
+    const sliceEnd = nextHour < end ? nextHour : end;
+    const seconds = Math.trunc((sliceEnd.getTime() - cursor.getTime()) / 1000);
+    grid[cursor.getDay()][cursor.getHours()] += seconds / 60;
     cursor = sliceEnd;
   }
 }
@@ -464,15 +511,16 @@ function addToHourGrid(grid: number[][], start: Date, end: Date): void {
  * finish rather than stop. Sits in the Review zone, under the daily trend.
  */
 function WeekReviewPanel(): JSX.Element {
-  const { focusSessions, loadingFocusSessions } = useFocus();
-  const { savedTags } = useTag();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
+  const savedTags = useTag((s) => s.savedTags);
   const pomodoroEntries = usePomodoroLog((s) => s.entries);
   const [hoursTag, setHoursTag] = useState("all");
   const [hoursDays, setHoursDays] = useState(28);
 
   const hours = useMemo(() => {
-    const now = dayjs();
-    const hoursStart = now.startOf("day").subtract(hoursDays - 1, "day");
+    const now = Date.now();
+    const hoursStart = subDays(startOfDay(now), hoursDays - 1).getTime();
     const hourGrid = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
     const tags = new Set(savedTags.map((tag) => tag.t.trim()).filter(Boolean));
     // The chosen filter stays listed even when the range holds no sessions for it.
@@ -480,7 +528,8 @@ function WeekReviewPanel(): JSX.Element {
     let hasUntagged = hoursTag === "untagged";
 
     for (const session of focusSessions) {
-      if (dayjs(session.startTime).isBefore(hoursStart) || dayjs(session.startTime).isAfter(now)) continue;
+      const time = +new Date(session.startTime);
+      if (time < hoursStart || time > now) continue;
       const tag = session.tag?.trim();
       if (tag) tags.add(tag);
       else hasUntagged = true;
@@ -512,13 +561,14 @@ function WeekReviewPanel(): JSX.Element {
   }, [focusSessions, hoursTag, hoursDays, savedTags]);
 
   const review = useMemo(() => {
-    const now = dayjs();
-    const today = now.startOf("day");
-    const weekStart = today.subtract(6, "day");
-    const prevStart = weekStart.subtract(7, "day");
+    const now = Date.now();
+    const today = startOfDay(now);
+    const weekStart = subDays(today, 6);
+    const weekStartTime = weekStart.getTime();
+    const prevStartTime = subDays(weekStart, 7).getTime();
 
     const days = Array.from({ length: 7 }, (_, i) => ({
-      date: weekStart.add(i, "day"),
+      date: addDays(weekStart, i),
       byTag: new Map<string, number>(),
       total: 0,
     }));
@@ -530,21 +580,20 @@ function WeekReviewPanel(): JSX.Element {
 
     for (const session of focusSessions) {
       const time = +new Date(session.startTime);
-      if (time < prevStart.valueOf() || time > now.valueOf()) continue;
-      const at = dayjs(time);
+      if (time < prevStartTime || time > now) continue;
       const seconds = reduceSessions([session]);
 
-      if (!at.isBefore(weekStart)) {
+      if (time >= weekStartTime) {
         weekCount += 1;
         weekSeconds += seconds;
-        const day = days[at.startOf("day").diff(weekStart, "day")];
+        const day = days[differenceInCalendarDays(time, weekStart)];
         if (day) {
           const key = session.tag?.trim() || "Untagged";
           day.byTag.set(key, (day.byTag.get(key) ?? 0) + seconds);
           day.total += seconds;
           tagTotals.set(key, (tagTotals.get(key) ?? 0) + seconds);
         }
-      } else if (!at.isBefore(prevStart)) {
+      } else {
         prevCount += 1;
         prevSeconds += seconds;
       }
@@ -563,12 +612,12 @@ function WeekReviewPanel(): JSX.Element {
     const avg = weekCount > 0 ? weekSeconds / weekCount : 0;
     const prevAvg = prevCount > 0 ? prevSeconds / prevCount : 0;
 
-    const weekEntries = pomodoroEntries.filter((e) => e.at >= weekStart.valueOf());
+    const weekEntries = pomodoroEntries.filter((e) => e.at >= weekStartTime);
     const finished = weekEntries.filter((e) => e.completed).length;
 
     return {
       days: days.map((d) => ({
-        label: d.date.isSame(today, "day") ? "Today" : WEEKDAY_LABELS[d.date.day()],
+        label: isSameDay(d.date, today) ? "Today" : WEEKDAY_LABELS[d.date.getDay()],
         total: d.total,
         height: (d.total / maxDay) * 100,
         segments: [...d.byTag.entries()]
@@ -783,9 +832,11 @@ function DueBody({ children }: { children: ReactNode }): JSX.Element {
 }
 
 function DuePanel(): JSX.Element {
-  const { tasks, loading, updateTask, error } = useTasks();
-  const { projects } = useProjects();
-  const { focusSessions } = useFocus();
+  const tasks = useTasks((s) => s.tasks);
+  const loading = useTasks((s) => s.loading);
+  const updateTask = useTasks((s) => s.updateTask);
+  const projects = useProjects((s) => s.projects);
+  const focusSessions = useFocus((s) => s.focusSessions);
   const { startTask, state } = usePomoStatus();
   const router = useRouter();
   const now = new Date();
@@ -796,8 +847,12 @@ function DuePanel(): JSX.Element {
     { name: "Today", tasks: due.filter((t) => !isTaskOverdue(t, now) && matchesTask(t, { date: "today" }, now)) },
     { name: "Next 7 days", tasks: due.filter((t) => !isTaskOverdue(t, now) && !matchesTask(t, { date: "today" }, now)).sort((a,b) => taskDeadline(a)!.getTime() - taskDeadline(b)!.getTime()) },
   ];
+  const complete = (id: number, completedAt = new Date()) =>
+    void updateTask(id, { completedAt }).catch((error) =>
+      saveFailed("the task", error, () => complete(id, completedAt)),
+    );
   return <Panel title="Due" subtitle={due.length ? `${due.length} tasks need attention` : NBSP} action={<button onClick={() => router.push("/projects")} className="text-xs text-muted-foreground hover:text-foreground">All tasks <FaArrowRightLong className="ml-1 inline size-2.5" /></button>}>
-    <DueBody>{loading ? <Skeleton className="h-28 w-full rounded-xl" /> : error ? <p className="text-xs text-destructive">Could not load tasks. Open Projects to retry.</p> : <><StarredTasks className="mb-3 border-b pb-3" />{due.length === 0 ? <div className="rounded-xl bg-muted/40 p-4"><p className="text-sm font-medium">Nothing due this week</p><p className="mt-1 text-xs text-muted-foreground">Add a task with a deadline in Projects.</p></div> : <div className="space-y-3">{groups.filter((g) => g.tasks.length).map((g) => <div key={g.name}><p className="mb-1 text-xs font-medium text-muted-foreground">{g.name}</p>{g.tasks.map((task) => <TaskRow key={task.id} task={task} project={projects.find((p) => p.id === task.projectId)?.title} actualMinutes={taskMinutes(task, focusSessions)} active={state.isRunning && state.task?.uid === task.uid} onSelect={() => router.push(`/projects?task=${encodeURIComponent(task.uid!)}`)} onComplete={() => void updateTask(task.id!, { completedAt: new Date() }).catch(() => toast.error("Could not complete task"))} onFocus={() => startTask({ uid: task.uid!, projectUid: projects.find((p) => p.id === task.projectId)?.uid, title: task.title, tag: task.primaryTag || task.tags[0] || "Focus" })} />)}</div>)}</div>}</>}</DueBody>
+    <DueBody>{loading ? <Skeleton className="h-28 w-full rounded-xl" /> : <><StarredTasks className="mb-3 border-b pb-3" />{due.length === 0 ? <div className="rounded-xl bg-muted/40 p-4"><p className="text-sm font-medium">Nothing due this week</p><p className="mt-1 text-xs text-muted-foreground">Add a task with a deadline in Projects.</p></div> : <div className="space-y-3">{groups.filter((g) => g.tasks.length).map((g) => <div key={g.name}><p className="mb-1 text-xs font-medium text-muted-foreground">{g.name}</p>{g.tasks.map((task) => <TaskRow key={task.id} task={task} project={projects.find((p) => p.id === task.projectId)?.title} actualMinutes={taskMinutes(task, focusSessions)} active={state.isRunning && state.task?.uid === task.uid} onSelect={() => router.push(`/projects?task=${encodeURIComponent(task.uid!)}`)} onComplete={() => complete(task.id!)} onFocus={() => startTask({ uid: task.uid!, projectUid: projects.find((p) => p.id === task.projectId)?.uid, title: task.title, tag: task.primaryTag || task.tags[0] || "Focus" })} />)}</div>)}</div>}</>}</DueBody>
   </Panel>;
 }
 
@@ -835,25 +890,28 @@ function ReviewRange({ label, days, onChange }: {
 }
 
 function TrendPanel(): JSX.Element {
-  const { focusSessions, loadingFocusSessions } = useFocus();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
   const [days, setDays] = useState(28);
   const { data, average, best, active } = useMemo(() => {
-    const now = dayjs();
-    const start = now.subtract(days - 1, "day").startOf("day");
-    const totals = new Map<string, number>();
+    const now = Date.now();
+    const start = startOfDay(subDays(now, days - 1));
+    const startTime = start.getTime();
+    // Keyed by local midnight.
+    const totals = new Map<number, number>();
     for (const session of focusSessions) {
       const time = +new Date(session.startTime);
-      if (time < start.valueOf() || time > now.valueOf()) continue;
-      const key = dayjs(time).format("YYYY-MM-DD");
+      if (time < startTime || time > now) continue;
+      const key = new Date(time).setHours(0, 0, 0, 0);
       const seconds = reduceSessions([session]);
       if (seconds > 0) totals.set(key, (totals.get(key) ?? 0) + seconds);
     }
     const data = Array.from({ length: days }, (_, index): TrendDatum => {
-      const day = start.add(index, "day");
-      const seconds = totals.get(day.format("YYYY-MM-DD")) ?? 0;
+      const day = addDays(start, index);
+      const seconds = totals.get(startOfDay(day).getTime()) ?? 0;
       return {
-        date: day.format("MMM D"),
-        tick: day.format(days === 7 ? "ddd" : "M/D"),
+        date: format(day, "MMM d"),
+        tick: format(day, days === 7 ? "EEE" : "M/d"),
         seconds,
         duration: humanDuration(seconds),
       };
@@ -921,8 +979,9 @@ function TrendPanel(): JSX.Element {
 // ── Tag breakdown panel ───────────────────────────────────────────────────────
 
 function TagBreakdownPanel(): JSX.Element {
-  const { focusSessions, loadingFocusSessions } = useFocus();
-  const { savedTags } = useTag();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
+  const savedTags = useTag((s) => s.savedTags);
   const goalMenu = useTagGoalMenu();
 
   const [days, setDays] = useState(7);
@@ -930,13 +989,13 @@ function TagBreakdownPanel(): JSX.Element {
   const [highlight, setHighlight] = useState<string | null>(null);
 
   const { total, rows } = useMemo(() => {
-    const now = dayjs();
-    const start = now.subtract(days - 1, "day").startOf("day").valueOf();
+    const now = Date.now();
+    const start = startOfDay(subDays(now, days - 1)).getTime();
     const totals = new Map<string, number>();
     let total = 0;
     for (const session of focusSessions) {
       const time = +new Date(session.startTime);
-      if (time < start || time > now.valueOf()) continue;
+      if (time < start || time > now) continue;
       const seconds = reduceSessions([session]);
       if (!(seconds > 0)) continue;
       const tag = session.tag?.trim() || "";

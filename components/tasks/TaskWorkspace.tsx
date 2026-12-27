@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { format } from "date-fns";
 import {
   Archive,
   CircleDashed,
@@ -34,21 +34,21 @@ import { useConfig } from "@/hooks/useConfig";
 import { useProjects, type Project } from "@/hooks/useProjects";
 import { useFocus } from "@/hooks/useFocus";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
+import LoadError from "@/components/LoadError";
 import { usePomoStatus } from "@/hooks/PomoContext";
-import { cn } from "@/lib/utils";
 import {
   formatMinutes,
   taskDeadline,
   taskMinutes,
   type Task,
 } from "@/lib/tasks";
-import { blockTimes, parseTaskInput, parsedToTaskFields } from "@/lib/task-parse";
-import { minutesBetween } from "@/lib/timeblocks";
+import { parseTaskInput } from "@/lib/task-parse";
 import { ParsePreview } from "./ParsePreview";
+import { quickAddTask } from "./quick-add";
 import { TaskSyntaxHelp } from "./TaskSyntaxHelp";
-import { TaskBrainDump } from "./TaskBrainDump";
 import { TaskRow } from "./TaskRow";
-import { TaskDetails } from "./TaskDetails";
+import { TaskDetails, preloadTaskNotes } from "./TaskDetails";
+import { taskSaveFailed } from "./task-save-failed";
 import {
   ProjectRail,
   ProjectChips,
@@ -57,11 +57,14 @@ import {
 } from "./ProjectNavigation";
 import { DeadlineRunway } from "./DeadlineRunway";
 import { TaskGroups, type TaskRowExtras } from "./TaskGroups";
-import { ProjectEditor } from "./ProjectEditor";
 import { ProjectIconPicker } from "./ProjectIconPicker";
 import { EMPTY_TASK_FILTERS, filterTaskTree, hasTaskFilters } from "@/lib/task-search";
 import { TaskFilters } from "./TaskFilters";
 import { TaskWorkspaceSkeleton } from "./TaskWorkspaceSkeleton";
+
+const loadBrainDump = () => import("./TaskBrainDump");
+const TaskBrainDump = dynamic(() => loadBrainDump().then((m) => m.TaskBrainDump), { ssr: false });
+const ProjectEditor = dynamic(() => import("./ProjectEditor").then((m) => m.ProjectEditor), { ssr: false });
 
 function readScope(
   params: URLSearchParams,
@@ -97,10 +100,18 @@ export function TaskWorkspace({
 }: {
   initialProjectId?: number;
 }) {
-  const { tasks, loading, error, loadTasks, addTask, updateTask } = useTasks();
-  const { projects, loadingProjects, loadProjects } = useProjects();
-  const { focusSessions, loadFocusSessions } = useFocus();
-  const { loadTimeblocks, addTimeblock } = useTimeblocks();
+  const tasks = useTasks((s) => s.tasks);
+  const loading = useTasks((s) => s.loading);
+  const error = useTasks((s) => s.error);
+  const loadTasks = useTasks((s) => s.loadTasks);
+  const updateTask = useTasks((s) => s.updateTask);
+  const projects = useProjects((s) => s.projects);
+  const loadingProjects = useProjects((s) => s.loadingProjects);
+  const projectsError = useProjects((s) => s.loadError);
+  const loadProjects = useProjects((s) => s.loadProjects);
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const focusError = useFocus((s) => s.loadError);
+  const loadFocusSessions = useFocus((s) => s.loadFocusSessions);
   const { state: timer, startTask } = usePomoStatus();
   const router = useRouter();
   const params = useSearchParams();
@@ -111,12 +122,18 @@ export function TaskWorkspace({
       ? projects.find((p) => p.id === scope)
       : undefined;
   const archived = project?.status === "Closed";
-  const missingProject = typeof scope === "number" && !project;
+  const tasksFailed = !!error && tasks.length === 0;
+  const projectsFailed = !!projectsError && projects.length === 0;
+  const focusFailed = !!focusError && focusSessions.length === 0;
+  // A project's view cannot be drawn without the projects.
+  const unavailable = tasksFailed || (projectsFailed && typeof scope === "number");
+  const missingProject = typeof scope === "number" && !project && !projectsFailed;
   const [filters, setFilters] = useState(EMPTY_TASK_FILTERS);
   const filtering = hasTaskFilters(filters);
   const [quickTitle, setQuickTitle] = useState("");
   const aiEnabled = useConfig((state) => state.featureToggles.aiChat);
-  const [dumpOpen, setDumpOpen] = useState(false);
+  // Undefined until first opened; the drawer then stays mounted to keep its drafts.
+  const [dumpOpen, setDumpOpen] = useState<boolean>();
   const [ignore, setIgnore] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [expandedTasks, setExpandedTasks] = useState<Set<number>>(new Set());
@@ -132,11 +149,11 @@ export function TaskWorkspace({
   );
 
   useEffect(() => {
-    void loadProjects();
-    void loadTasks();
-    void loadFocusSessions();
-    void loadTimeblocks();
-  }, [loadProjects, loadTasks, loadFocusSessions, loadTimeblocks]);
+    void useProjects.getState().ensureLoaded();
+    void useTasks.getState().ensureLoaded();
+    void useFocus.getState().ensureLoaded();
+    void useTimeblocks.getState().ensureLoaded();
+  }, []);
 
   const navigate = (next: ProjectScope, taskUid?: string) => {
     const query = new URLSearchParams();
@@ -149,15 +166,10 @@ export function TaskWorkspace({
   const openTask = (task: Task) => navigate(scope, task.uid);
   const closeTask = () => navigate(scope);
 
-  const act = async (operation: () => Promise<unknown>) => {
-    try {
-      await operation();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not save changes",
-      );
-    }
-  };
+  const act = (what: string, operation: () => Promise<unknown>) =>
+    void operation().catch((error) =>
+      taskSaveFailed(what, error, () => act(what, operation)),
+    );
   const focusTask = (task: Task) => {
     if (!task.uid || task.deletedAt || task.completedAt) return;
     const parent = projects.find((p) => p.id === task.projectId);
@@ -169,12 +181,10 @@ export function TaskWorkspace({
     });
     toast(`Focusing on ${task.title}`);
   };
-  const toggleDone = (task: Task) =>
-    void act(() =>
-      updateTask(task.id!, {
-        completedAt: task.completedAt ? null : new Date(),
-      }),
-    );
+  const toggleDone = (task: Task) => {
+    const completedAt = task.completedAt ? null : new Date();
+    act("the task", () => updateTask(task.id!, { completedAt }));
+  };
 
   const closedIds = useMemo(
     () =>
@@ -247,40 +257,16 @@ export function TaskWorkspace({
     if (!parsed.title.trim() || adding) return;
     setAdding(true);
     try {
-      const now = new Date();
-      const current = parseTaskInput(quickTitle, { now, projects, ignore });
-      const planned = blockTimes(current, now);
-      const fields = {
+      await quickAddTask(quickTitle, {
+        projects,
+        ignore,
         projectId: typeof scope === "number" ? scope : null,
-        ...parsedToTaskFields(current, now),
-        ...(planned && current.estimateMinutes === undefined
-          ? { estimateMinutes: minutesBetween(planned.start, planned.end) }
-          : {}),
-      };
-      const id = await addTask(current.title, fields);
-      const destination = projects.find((p) => p.id === fields.projectId);
-      if (planned) {
-        // addTask mints its own uid and publishes the created row before resolving.
-        const newTask = useTasks.getState().tasks.find((task) => task.id === id);
-        try {
-          if (!newTask?.uid) throw new Error("Created task is unavailable");
-          await addTimeblock(current.tags[0] || "", planned.start, planned.end, current.title, {
-            taskUid: newTask.uid,
-            projectUid: destination?.uid,
-          });
-          toast(`Task added and planned for ${format(planned.start, "EEE")} ${current.tokens.find((token) => token.kind === "block")!.label}`);
-        } catch {
-          // The task already exists: clear the input so retrying cannot duplicate it.
-          toast.error("Task added, but its calendar block could not be saved");
-        }
-      } else if (current.projectId !== undefined && current.projectId !== (typeof scope === "number" ? scope : null)) {
-        if (destination) toast(`Added to ${destination.title}`);
-      }
+      });
       setQuickTitle("");
       setIgnore([]);
       inputRef.current?.focus();
-    } catch {
-      toast.error("Could not add task");
+    } catch (error) {
+      taskSaveFailed("the task", error, () => inputRef.current?.form?.requestSubmit());
     } finally {
       setAdding(false);
     }
@@ -321,18 +307,19 @@ export function TaskWorkspace({
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 pb-3 pt-2 sm:p-6">
       <div className="flex min-w-0 items-start gap-5">
-        <ProjectRail {...navigationProps} />
-        {/* Phones get one to-do list with projects as filter chips; larger
-            screens keep the rail beside a card. */}
+        {/* Without both lists the counts here would read as real zeros. */}
+        {!tasksFailed && !projectsFailed && <ProjectRail {...navigationProps} />}
+        {/* Narrower screens get projects as filter chips instead of the rail.
+            Phones have a screen of their own: components/mobile/MobileTasks. */}
         <main className="min-w-0 flex-1 lg:rounded-2xl lg:border lg:bg-card lg:p-5 lg:shadow-xs">
-          <ProjectChips {...navigationProps} />
+          {!tasksFailed && !projectsFailed && <ProjectChips {...navigationProps} />}
           <header className="mb-5 flex items-start gap-3 lg:mb-6">
             {project ? (
               <ProjectIconPicker
                 className="size-10 lg:size-12"
                 value={project.icon}
                 onChange={(icon) =>
-                  void act(() =>
+                  act("the project icon", () =>
                     useProjects.getState().updateProject(project.id!, { icon }),
                   )
                 }
@@ -351,14 +338,18 @@ export function TaskWorkspace({
                 {project?.title ||
                   (missingProject
                     ? "Project unavailable"
-                    : scope === "none"
+                    : projectsFailed && typeof scope === "number"
+                      ? "Project"
+                      : scope === "none"
                       ? "No project"
                       : "All tasks")}
               </h1>
-              <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground lg:mt-1.5">
-                {currentStats.done} of {currentStats.open + currentStats.done}{" "}
-                done · {formatMinutes(focused)} focused
-              </p>
+              {!unavailable && (
+                <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground lg:mt-1.5">
+                  {currentStats.done} of {currentStats.open + currentStats.done}{" "}
+                  done{!focusFailed && ` · ${formatMinutes(focused)} focused`}
+                </p>
+              )}
               {archived && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Archived project
@@ -388,7 +379,7 @@ export function TaskWorkspace({
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() =>
-                      void act(async () => {
+                      act("the project", async () => {
                         await useProjects
                           .getState()
                           .updateProject(project.id!, {
@@ -419,7 +410,15 @@ export function TaskWorkspace({
               </DropdownMenu>
             )}
           </header>
-          {missingProject ? (
+          {projectsFailed && (
+            <LoadError what="your projects" retry={loadProjects} className="mb-4" />
+          )}
+          {focusFailed && (
+            <LoadError what="your focus history" retry={loadFocusSessions} className="mb-4" />
+          )}
+          {unavailable ? (
+            tasksFailed && <LoadError what="your tasks" retry={loadTasks} />
+          ) : missingProject ? (
             <div className="rounded-xl bg-muted/40 p-5">
               <p className="text-sm font-medium">
                 This project could not be found
@@ -434,12 +433,7 @@ export function TaskWorkspace({
               {!archived && (
                 <form
                   onSubmit={addQuickTask}
-                  className={cn(
-                    "mb-6 rounded-xl bg-muted/60 p-1 focus-within:ring-2 focus-within:ring-primary/40",
-                    // Phones: a composer floating just above the dock, in
-                    // thumb reach however long the list grows.
-                    "max-md:fixed max-md:inset-x-3 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:z-20 max-md:mb-0 max-md:rounded-2xl max-md:border max-md:bg-card/95 max-md:shadow-lg max-md:backdrop-blur-xl",
-                  )}
+                  className="mb-6 rounded-xl bg-muted/60 p-1 focus-within:ring-2 focus-within:ring-primary/40"
                 >
                   <div className="flex min-w-0 items-center gap-1 pl-2">
                     <Plus
@@ -468,6 +462,8 @@ export function TaskWorkspace({
                     {aiEnabled && (
                       <button
                         type="button"
+                        onPointerEnter={() => void loadBrainDump().catch(() => {})}
+                        onFocus={() => void loadBrainDump().catch(() => {})}
                         aria-label="Brain dump"
                         title="Turn a brain dump into tasks with AI"
                         disabled={adding}
@@ -502,28 +498,12 @@ export function TaskWorkspace({
                 </form>
               )}
               <TaskFilters tasks={inScope} value={filters} onChange={setFilters} />
-              {filtering && !error && (
+              {filtering && (
                 <p role="status" className="mb-3 text-xs text-muted-foreground">
                   {filtered.matches ? `${filtered.matches} matching task${filtered.matches === 1 ? "" : "s"} · Parent tasks shown for context` : "No tasks match these filters. Try another search or clear filters."}
                 </p>
               )}
-              {error ? (
-                <div className="rounded-xl bg-muted/40 p-4">
-                  <p className="text-sm font-medium text-destructive">
-                    Could not load tasks
-                  </p>
-                  <p className="mt-1 break-words text-xs text-muted-foreground">
-                    {error}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void loadTasks()}
-                    className="mt-2 h-10 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary"
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : (
+              <div onPointerEnter={preloadTaskNotes} onFocus={preloadTaskNotes}>
                 <TaskGroups
                   key={scope}
                   open={open}
@@ -543,14 +523,12 @@ export function TaskWorkspace({
                     })
                   }
                 />
-              )}
-              {/* Keeps the last rows clear of the floating composer. */}
-              {!archived && <div className="h-20 md:hidden" aria-hidden />}
+              </div>
             </>
           )}
         </main>
       </div>
-      {aiEnabled && !archived && !missingProject && (
+      {dumpOpen !== undefined && aiEnabled && !archived && !missingProject && (
         <TaskBrainDump
           key={scope}
           open={dumpOpen}

@@ -290,7 +290,8 @@ export function WeeklyGoals({
 }: {
   className?: string;
 }): JSX.Element | null {
-  const { focusSessions, loadingFocusSessions } = useFocus();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
   const savedTags = useTag((s) => s.savedTags);
   const goals = useTagGoals((s) => s.goals);
   const menu = useTagGoalMenu();

@@ -14,6 +14,9 @@
  * down onto this device it writes the configuration record and refreshes the
  * store, so onboarding disappears on its own without anyone filling it in.
  *
+ * A database that cannot be read is not a fresh install: that shows a recovery
+ * view instead, so nothing is written over the profile still stored.
+ *
  * @fileoverview Gates the app behind onboarding until a profile exists.
  * @author BIT Focus Development Team
  * @since v0.18.2
@@ -41,11 +44,18 @@ import AutoBackup from "@/components/AutoBackup";
 import PipHost from "@/components/PipHost";
 import BlockEndNotice from "@/components/BlockEndNotice";
 import WhatsNewToast from "@/components/WhatsNewToast";
-import MobileDock, { DOCK_SPACER_CLASS } from "@/components/MobileDock";
+import UpdateNotice from "@/components/UpdateNotice";
+import ProblemScreen, { PRIMARY_BUTTON, QUIET_BUTTON } from "@/components/ProblemScreen";
+import TimerResumeNotice from "@/components/TimerResumeNotice";
+import StorageCare from "@/components/StorageCare";
+import PhoneHeader from "@/components/mobile/PhoneHeader";
+import PhoneTabs from "@/components/mobile/PhoneTabs";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import { useIsPhone } from "@/hooks/useIsPhone";
 import { writeProfileHint } from "@/lib/profileHint";
+import { reloadApp } from "@/lib/app-reload";
+import db from "@/lib/db";
 
 /**
  * Onboarding is a large, one-time flow. Returning users never need it, so it is
@@ -56,8 +66,23 @@ const Onboarding = dynamic(() => import("@/components/onboarding/Onboarding"), {
   loading: () => <BootSplash />,
 });
 
-/** Bottom toast offset on phones: dock height, safe area, and a little air. */
-const DOCK_TOAST_OFFSET = "calc(4.75rem + env(safe-area-inset-bottom))";
+/** Phones: toasts drop in from the top, because Start lives at the bottom. */
+const PHONE_TOAST_OFFSET = { top: "calc(0.5rem + env(safe-area-inset-top))" };
+
+/** Sonner's own type and buttons are sized for a mouse. */
+const PHONE_TOAST_CLASSES = {
+  toast: "!text-base !rounded-2xl !py-2 !min-h-16",
+  description: "!text-sm !text-muted-foreground",
+  actionButton: "!h-12 !rounded-xl !px-4 !text-base",
+  cancelButton: "!h-12 !rounded-xl !px-4 !text-base",
+  closeButton: "!size-8",
+};
+
+/** The Focus page's control dock runs along the bottom edge; toasts sit above it. */
+const FOCUS_TOAST_OFFSET = { bottom: "5.5rem" };
+
+/** How long the first database read may take before we say something. */
+const SLOW_LOAD_MS = 8000;
 
 const noopSubscribe = () => () => {};
 
@@ -80,17 +105,20 @@ function useIsServerRender(): boolean {
  * As an `overlay` it sits on top of the server-rendered app frame and is only
  * displayed when no profile hint is stored (see `lib/profileHint.ts`), so
  * returning users never see it.
+ *
+ * A `slow` load covers the frame for everyone, returning users included.
  */
 function BootSplash({
   note,
   overlay = false,
-}: { note?: string; overlay?: boolean } = {}): JSX.Element {
+  slow = false,
+}: { note?: string; overlay?: boolean; slow?: boolean } = {}): JSX.Element {
   return (
     <div
-      {...(overlay ? { "data-boot-overlay": "" } : {})}
+      {...(overlay && !slow ? { "data-boot-overlay": "" } : {})}
       className={cn(
         "flex-col gap-4 items-center justify-center bg-background",
-        overlay ? "" : "flex flex-1 min-h-screen"
+        slow ? "fixed inset-0 z-[100] flex p-6 text-center" : overlay ? "" : "flex flex-1 min-h-screen"
       )}
     >
       <span className="font-mono text-sm tracking-[0.3em] text-muted-foreground motion-safe:animate-pulse">
@@ -99,7 +127,51 @@ function BootSplash({
       {note && (
         <span className="text-xs text-muted-foreground">{note}</span>
       )}
+      {slow && (
+        <>
+          <span role="status" className="max-w-xs text-xs text-muted-foreground">
+            Still opening your data. Another BIT Focus tab may be blocking it: close it, or reload.
+          </span>
+          <button type="button" onClick={reloadApp} className={QUIET_BUTTON}>
+            Reload
+          </button>
+        </>
+      )}
     </div>
+  );
+}
+
+/**
+ * Shown when the profile cannot be read. Nothing else is mounted behind it, so
+ * nothing can write over the data that is still there.
+ */
+function DatabaseRecovery({ retry }: { retry: () => Promise<void> }): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      // Dexie refuses every read after a failed open until it is opened again.
+      await db.open();
+    } catch (error) {
+      console.error("Could not open the database:", error);
+    }
+    await retry();
+    setBusy(false);
+  };
+
+  return (
+    <ProblemScreen
+      fullScreen
+      title="Couldn't open your data"
+      message="Your data is still in this browser. Close other BIT Focus tabs, then try again."
+    >
+      <button type="button" disabled={busy} onClick={() => void run()} className={PRIMARY_BUTTON}>
+        {busy ? "Opening…" : "Try again"}
+      </button>
+      <button type="button" onClick={reloadApp} className={QUIET_BUTTON}>
+        Reload
+      </button>
+    </ProblemScreen>
   );
 }
 
@@ -114,10 +186,12 @@ export default function AppShell({
 }: {
   children: ReactNode;
 }): JSX.Element {
-  const { name, loadConfig } = useConfig();
-  const { bootstrapping } = useSync();
+  const name = useConfig((s) => s.name);
+  const loadError = useConfig((s) => s.loadError);
+  const loadConfig = useConfig((s) => s.loadConfig);
+  const bootstrapping = useSync((s) => s.bootstrapping);
   const pathname = usePathname();
-  const isMobile = useIsMobile();
+  const isPhone = useIsPhone();
 
   // Only the home page is prepared for server rendering (its data-dependent
   // parts sit behind fixed-size placeholders). Every other page keeps reading
@@ -148,16 +222,29 @@ export default function AppShell({
     };
   }, [loadConfig]);
 
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (booted) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, [booted]);
+
   const needsOnboarding =
     !name || name === "NULL" || name.trim() === "";
+
+  // Only a load that has never worked counts: a later refresh failing must not
+  // take away a working app.
+  const [everRead, setEverRead] = useState(false);
+  if (booted && !loadError && !everRead) setEverRead(true);
+  const unreadable = booted && !!loadError && !everRead && needsOnboarding;
 
   // One toaster for the whole app, whichever branch is on screen.
   const toaster = <Toaster />;
 
   // Keeps the profile hint honest for the next load's pre-paint check.
   useEffect(() => {
-    if (booted) writeProfileHint(!needsOnboarding);
-  }, [booted, needsOnboarding]);
+    if (booted && !unreadable) writeProfileHint(!needsOnboarding);
+  }, [booted, unreadable, needsOnboarding]);
 
   // Until the database answers, the frame is still rendered (and server-
   // rendered): returning users get their page straight away, everyone else
@@ -170,6 +257,15 @@ export default function AppShell({
     return (
       <>
         {children}
+        {toaster}
+      </>
+    );
+  }
+
+  if (unreadable) {
+    return (
+      <>
+        <DatabaseRecovery retry={loadConfig} />
         {toaster}
       </>
     );
@@ -209,23 +305,55 @@ export default function AppShell({
       <PipHost />
       <BlockEndNotice />
       <WhatsNewToast />
-      <AppSidebar />
+      <UpdateNotice />
+      <TimerResumeNotice />
+      <StorageCare />
+      {/* Until hydration only CSS knows the screen, so both frames are in the
+          HTML and one is hidden; after that only the right one is mounted. */}
+      {isPhone !== true && (
+        <div className="contents phone:hidden">
+          <AppSidebar />
+        </div>
+      )}
       <GlobalShortcuts />
       <div
         className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
       >
-        <TopBar />
+        {isPhone !== true && (
+          <div className="contents phone:hidden">
+            <TopBar />
+          </div>
+        )}
+        {isPhone !== false && (
+          <div className="contents desk:hidden">
+            <PhoneHeader />
+          </div>
+        )}
         {showPage ? children : null}
-        {/* Keeps the end of every page clear of the mobile dock. */}
-        <div className={DOCK_SPACER_CLASS} aria-hidden="true" />
+        {/* Keeps the end of every page clear of the phone tab bar. */}
+        {isPhone !== false && (
+          <div
+            className="h-[calc(var(--phone-tabs)+env(safe-area-inset-bottom))] shrink-0 desk:hidden"
+            aria-hidden="true"
+          />
+        )}
       </div>
-      <MobileDock />
-      {/* Toasts rise above the dock on phones instead of covering it. */}
-      <Toaster
-        mobileOffset={{ bottom: DOCK_TOAST_OFFSET }}
-        offset={isMobile ? { bottom: DOCK_TOAST_OFFSET } : undefined}
-      />
-      {awaitingProfile && <BootSplash overlay />}
+      {isPhone !== false && (
+        <div className="contents desk:hidden">
+          <PhoneTabs />
+        </div>
+      )}
+      {isPhone ? (
+        <Toaster
+          position="top-center"
+          offset={PHONE_TOAST_OFFSET}
+          mobileOffset={PHONE_TOAST_OFFSET}
+          toastOptions={{ classNames: PHONE_TOAST_CLASSES }}
+        />
+      ) : (
+        <Toaster offset={pathname === "/focus" ? FOCUS_TOAST_OFFSET : undefined} />
+      )}
+      {awaitingProfile && <BootSplash overlay slow={slow} />}
     </>
   );
 }

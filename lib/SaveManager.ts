@@ -40,6 +40,7 @@
  * @updated v0.9.7-alpha
  */
 
+import { BACKUP_REMINDED_KEY, STORAGE_EXPLAINED_KEY } from "@/lib/storage-care";
 import Dexie from "dexie";
 import db, { type AIConfig, QuickLink, type RewardTransaction, type TimeblockTemplate } from "./db";
 import type { NoteAsset } from "./notes";
@@ -63,6 +64,8 @@ const PROTECTED_LOCAL_KEYS: readonly string[] = [
   "bitfocus.sync.state",
   "bitfocus.sync.device",
   "last-seen-version",
+  STORAGE_EXPLAINED_KEY,
+  BACKUP_REMINDED_KEY,
 ];
 
 /** True when a localStorage key belongs to the device rather than the backup. */

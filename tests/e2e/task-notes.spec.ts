@@ -101,8 +101,11 @@ test("pagehide, hidden visibility and rapid task switching flush into their own 
   await page.getByRole("button", { name: "Close task details", exact: true }).click();
   await expect(notes).toHaveCount(0);
   await page.waitForLoadState("domcontentloaded");
-  await expect.poll(() => body(page, 1)).toBe("<p>A after returning</p>");
-  await expect.poll(() => body(page, 2)).toBe("<p>B while switching</p>");
+  // The bare pushState above makes the close a full page load, which can land mid-read.
+  await expect(async () => {
+    expect(await body(page, 1)).toBe("<p>A after returning</p>");
+    expect(await body(page, 2)).toBe("<p>B while switching</p>");
+  }).toPass();
 });
 
 test("trashed task retains recovery draft without editing until restored", async ({ page }) => {

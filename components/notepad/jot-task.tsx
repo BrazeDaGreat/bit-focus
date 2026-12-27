@@ -17,6 +17,7 @@ import { useNotepad } from "@/hooks/useNotepad";
 import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { parseTaskInput, parsedToTaskFields } from "@/lib/task-parse";
+import { saveFailed } from "@/lib/save-error";
 import { JOT_REGEX, toggleJotLine } from "./jot-utils";
 
 const UNDO_WINDOW_MS = 8000;
@@ -46,9 +47,10 @@ export async function makeTaskFromJot(
   const sessionTag = match[3]?.replace(/^#/, "");
 
   try {
-    if (useProjects.getState().projects.length === 0) {
-      await useProjects.getState().loadProjects();
-    }
+    await useProjects.getState().ensureLoaded();
+    const { loadError, projects: held } = useProjects.getState();
+    // Without the projects, "@Project" would end up in the title.
+    if (loadError && !held.length) throw new Error(loadError);
     const now = new Date();
     const projects = useProjects.getState().projects;
     // Time ranges plan calendar blocks in Projects; here they stay in the title
@@ -100,7 +102,7 @@ export async function makeTaskFromJot(
         },
       },
     });
-  } catch {
-    toast.error("Could not add task");
+  } catch (error) {
+    saveFailed("the task", error, () => void makeTaskFromJot(line, open));
   }
 }

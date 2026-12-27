@@ -5,6 +5,28 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Which shell is on screen. `phone` is a narrow window or a phone on its side;
+ * `desk` is everything else. Same rule as hooks/useIsPhone.ts, which decides
+ * once JavaScript runs; these cover the server-rendered first paint. `wide` is
+ * a phone held sideways, inside phone components only.
+ */
+@custom-variant phone {
+  @media (width < 48rem), ((height <= 500px) and (pointer: coarse)) {
+    @slot;
+  }
+}
+@custom-variant desk {
+  @media ((width >= 48rem) and (height > 500px)), ((width >= 48rem) and (pointer: fine)), ((width >= 48rem) and (pointer: none)) {
+    @slot;
+  }
+}
+@custom-variant wide {
+  @media (height <= 500px) and (orientation: landscape) {
+    @slot;
+  }
+}
+
 /* Light Theme */
 :root {
   --radius: 0.625rem;
@@ -39,6 +61,16 @@
   --sidebar-accent-foreground: oklch(0.216 0.006 56.043);
   --sidebar-border: oklch(0.923 0.003 48.717);
   --sidebar-ring: oklch(0.709 0.01 56.259);
+}
+
+/* Height of the phone tab bar, without the safe area under it */
+:root {
+  --phone-tabs: 4rem;
+}
+@media (height <= 500px) and (orientation: landscape) {
+  :root {
+    --phone-tabs: 3rem;
+  }
 }
 
 /* Dark Theme */
@@ -984,14 +1016,16 @@
   }
 }
 
-/* width */
+/* Both sizes: without a height, sideways scrollbars get the browser's thick default. */
 ::-webkit-scrollbar {
   width: 4px;
+  height: 4px;
 }
 
-/* Theme-aware track and handle avoid a bright stripe in dark themes. */
-::-webkit-scrollbar-track {
-  background: var(--background);
+/* A clear track takes the colour of whatever scrolls, so no stripe shows on cards. */
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -1003,13 +1037,8 @@
   background: color-mix(in oklch, var(--foreground) 42%, transparent);
 }
 
-/* Slim, quiet horizontal scrollbar, inset to line up with the board columns. */
-.slim-scroll-x::-webkit-scrollbar {
-  height: 6px;
-}
-
+/* Quieter horizontal scrollbar, inset to line up with the board columns. */
 .slim-scroll-x::-webkit-scrollbar-track {
-  background: transparent;
   margin-inline: 1.25rem;
 }
 

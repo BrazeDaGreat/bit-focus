@@ -190,8 +190,12 @@ function useVisualViewport(enabled: boolean) {
  * @returns {JSX.Element} Complete floating notepad interface
  */
 export default function FloatingNotepad(): JSX.Element {
-  const { content, setContent, clearContent, processCalculation, isOpen, setIsOpen } =
-    useNotepad();
+  const content = useNotepad((s) => s.content);
+  const setContent = useNotepad((s) => s.setContent);
+  const clearContent = useNotepad((s) => s.clearContent);
+  const processCalculation = useNotepad((s) => s.processCalculation);
+  const isOpen = useNotepad((s) => s.isOpen);
+  const setIsOpen = useNotepad((s) => s.setIsOpen);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pendingCaret = useRef<number | null>(null);

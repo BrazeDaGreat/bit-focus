@@ -23,7 +23,7 @@ import { Command, defaultFilter } from "cmdk";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { usePomo, displaySeconds, phaseLabel } from "@/hooks/PomoContext";
+import { usePomo, usePomoStatus, displaySeconds, phaseLabel } from "@/hooks/PomoContext";
 import { useRewards, useRewardsUi } from "@/hooks/useRewards";
 import { Gems, GemIcon } from "@/components/rewards/Gem";
 import { RewardIcon } from "@/components/rewards/reward-icons";
@@ -48,6 +48,7 @@ import { useCommandPalette, useShortcutsDialog } from "@/hooks/useShortcuts";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
 import { THEMES } from "@/lib/ThemeManager";
 import SaveManager from "@/lib/SaveManager";
+import { saveFailed } from "@/lib/save-error";
 import { humanMinutes } from "@/lib/timerRing";
 import { cn, formatClock } from "@/lib/utils";
 import { Kbd } from "@/components/ui/kbd";
@@ -89,29 +90,34 @@ const PAGES: { title: string; url: string; key?: string; feature?: FeatureKey }[
 ];
 
 export default function CommandPalette(): JSX.Element {
-  const { paletteOpen, setPaletteOpen } = useCommandPalette();
+  const paletteOpen = useCommandPalette((s) => s.paletteOpen);
+  const setPaletteOpen = useCommandPalette((s) => s.setPaletteOpen);
   const [search, setSearch] = useState("");
   const [editingTimings, setEditingTimings] = useState(false);
   const router = useRouter();
   const { setTheme, theme } = useTheme();
-  const { state, start, pause, reset, extend, setMode, resetCycle, startTask } = usePomo();
-  const { tag, savedTags, setTag, removeTag } = useTag();
-  const { goalMinutes, setGoal, clearGoal } = useFocusGoal();
-  const { featureToggles } = useConfig();
-  const { projects, loadProjects } = useProjects();
-  const { tasks, loadTasks } = useTasks();
-  const { notes, loadNotes } = useNotes();
+  // Status only: the header strip is the one part that follows the clock.
+  const { state, start, pause, reset, extend, setMode, resetCycle, startTask } = usePomoStatus();
+  const tag = useTag((s) => s.tag);
+  const savedTags = useTag((s) => s.savedTags);
+  const setTag = useTag((s) => s.setTag);
+  const removeTag = useTag((s) => s.removeTag);
+  const goalMinutes = useFocusGoal((s) => s.goalMinutes);
+  const setGoal = useFocusGoal((s) => s.setGoal);
+  const clearGoal = useFocusGoal((s) => s.clearGoal);
+  const featureToggles = useConfig((s) => s.featureToggles);
+  const projects = useProjects((s) => s.projects);
+  const tasks = useTasks((s) => s.tasks);
+  const notes = useNotes((s) => s.notes);
   const focusSessions = useFocus((s) => s.focusSessions);
-  const loadFocusSessions = useFocus((s) => s.loadFocusSessions);
   const deferredSearch = useDeferredValue(search);
   const focusMatches = useMemo(() => searchFocusHistory(focusSessions, deferredSearch), [focusSessions, deferredSearch]);
   const [indexNotes] = useState(createNoteSearchIndex);
   const indexedNotes = useMemo(() => indexNotes(notes), [indexNotes, notes]);
   const addTimeblock = useTimeblocks((s) => s.addTimeblock);
-  const { items, ledger, ensureLoaded, getTotalDiscount } = useRewards();
-  useEffect(() => {
-    if (paletteOpen && featureToggles.rewards) void ensureLoaded();
-  }, [paletteOpen, featureToggles.rewards, ensureLoaded]);
+  const items = useRewards((s) => s.items);
+  const ledger = useRewards((s) => s.ledger);
+  const rewardDiscount = useRewards((s) => s.getTotalDiscount());
   const planning = useRef(false);
   const parsed = useMemo(() => parseTaskInput(search, { projects }), [search, projects]);
   const planned = blockTimes(parsed);
@@ -123,40 +129,41 @@ export default function CommandPalette(): JSX.Element {
     const current = parseTaskInput(search, { now, projects });
     const times = blockTimes(current, now);
     if (!times) return;
-    planning.current = true;
-    try {
-      const project = projects.find((p) => p.id === current.projectId);
-      await addTimeblock(current.tags[0] || tag || "", times.start, times.end, current.title, {
-        projectUid: project?.uid,
-      });
-      toast(`Block planned for ${format(times.start, "EEE, MMM d")} ${current.tokens.find((token) => token.kind === "block")!.label}`);
-    } catch {
-      toast.error("Could not plan block");
-    } finally {
-      planning.current = false;
-    }
+    const project = projects.find((p) => p.id === current.projectId);
+    const label = current.tokens.find((token) => token.kind === "block")!.label;
+    // Everything is captured here: the search box is empty by the time of a retry.
+    const save = async () => {
+      if (planning.current) return;
+      planning.current = true;
+      try {
+        await addTimeblock(current.tags[0] || tag || "", times.start, times.end, current.title, {
+          projectUid: project?.uid,
+        });
+        toast(`Block planned for ${format(times.start, "EEE, MMM d")} ${label}`);
+      } catch (error) {
+        saveFailed("the block", error, () => void save());
+      } finally {
+        planning.current = false;
+      }
+    };
+    await save();
   };
 
+  // Each store reads only if it holds nothing yet or its tables changed.
   useEffect(() => {
-    if (paletteOpen && featureToggles.projects) loadProjects();
-  }, [paletteOpen, featureToggles.projects, loadProjects]);
-
-  useEffect(() => {
-    if (paletteOpen && featureToggles.projects) {
-      void loadTasks().catch(() => toast.error("Could not load tasks"));
+    if (!paletteOpen) return;
+    if (featureToggles.projects) {
+      void useProjects.getState().ensureLoaded();
+      void useTasks.getState().ensureLoaded().then(() => {
+        if (useTasks.getState().error) toast.error("Could not load tasks");
+      });
     }
-  }, [paletteOpen, featureToggles.projects, loadTasks]);
-
-  // Most pages already loaded focus history; read it only when nothing has.
-  useEffect(() => {
-    if (paletteOpen && useFocus.getState().focusSessions.length === 0) void loadFocusSessions();
-  }, [paletteOpen, loadFocusSessions]);
-
-  useEffect(() => {
-    if (paletteOpen && featureToggles.notes) {
-      void loadNotes().catch(() => toast.error("Could not load notes"));
+    if (featureToggles.notes) {
+      void useNotes.getState().ensureLoaded().catch(() => toast.error("Could not load notes"));
     }
-  }, [paletteOpen, featureToggles.notes, loadNotes]);
+    if (featureToggles.rewards) void useRewards.getState().ensureLoaded();
+    void useFocus.getState().ensureLoaded();
+  }, [paletteOpen, featureToggles.projects, featureToggles.notes, featureToggles.rewards]);
 
   useEffect(() => {
     if (!paletteOpen) {
@@ -231,7 +238,7 @@ export default function CommandPalette(): JSX.Element {
 
   const isPomodoro = state.mode === "pomodoro";
   const isBreak = isPomodoro && state.phase === "break";
-  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
+  const hasElapsed = state.isRunning || state.hasElapsed;
   const trimmed = search.trim().replace(/^#/, "");
   const offerNewTag =
     !planned &&
@@ -251,27 +258,7 @@ export default function CommandPalette(): JSX.Element {
       }}
       loop
     >
-      {/* Live timer strip */}
-      <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-        <span
-          className={cn(
-            "size-1.5 rounded-full",
-            state.isRunning
-              ? "bg-emerald-500 motion-safe:animate-pulse"
-              : hasElapsed
-              ? "bg-amber-400"
-              : "bg-muted-foreground/40"
-          )}
-        />
-        <span className="font-mono font-medium tabular-nums text-foreground">
-          {formatClock(displaySeconds(state))}
-        </span>
-        <span>
-          {isPomodoro ? phaseLabel(state) : state.isRunning ? "Counting up" : hasElapsed ? "Paused" : "Ready"}
-        </span>
-        {tag && <span className="truncate">· #{tag}</span>}
-        {goalMinutes && !isPomodoro && <span>· goal {humanMinutes(goalMinutes)}</span>}
-      </div>
+      <TimerStrip tag={tag} goalMinutes={goalMinutes} />
 
       <div className="flex items-center gap-2.5 border-b px-4">
         <FaMagnifyingGlass className="size-3.5 shrink-0 text-muted-foreground" />
@@ -424,7 +411,7 @@ export default function CommandPalette(): JSX.Element {
               <Item key={item.uid ?? item.id} icon={<RewardIcon icon={item.icon} />}
                 value={`redeem ${item.title}`} keywords={["rewards", item.title]}
                 onSelect={run(() => { void useRewards.getState().redeem(item); })}
-                actions={<Gems amount={priceOf(item, ledger, getTotalDiscount(), new Date()).final} className="shrink-0 text-xs" />}>
+                actions={<Gems amount={priceOf(item, ledger, rewardDiscount, new Date()).final} className="shrink-0 text-xs" />}>
                 Redeem {item.title}
               </Item>
             ))}
@@ -718,6 +705,36 @@ export default function CommandPalette(): JSX.Element {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** Live clock and status, so only this row repaints each second. */
+function TimerStrip({ tag, goalMinutes }: { tag: string; goalMinutes: number | null }): JSX.Element {
+  const { state } = usePomo();
+  const isPomodoro = state.mode === "pomodoro";
+  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
+
+  return (
+    <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+      <span
+        className={cn(
+          "size-1.5 rounded-full",
+          state.isRunning
+            ? "bg-emerald-500 motion-safe:animate-pulse"
+            : hasElapsed
+            ? "bg-amber-400"
+            : "bg-muted-foreground/40"
+        )}
+      />
+      <span className="font-mono font-medium tabular-nums text-foreground">
+        {formatClock(displaySeconds(state))}
+      </span>
+      <span>
+        {isPomodoro ? phaseLabel(state) : state.isRunning ? "Counting up" : hasElapsed ? "Paused" : "Ready"}
+      </span>
+      {tag && <span className="truncate">· #{tag}</span>}
+      {goalMinutes && !isPomodoro && <span>· goal {humanMinutes(goalMinutes)}</span>}
+    </div>
   );
 }
 

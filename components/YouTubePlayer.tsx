@@ -25,6 +25,7 @@ import { FaYoutube, FaPlay, FaPause, FaVolumeMute, FaVolumeUp, FaTimes } from "r
 import { FaChevronDown, FaChevronUp, FaXmark } from "react-icons/fa6";
 import { cn } from "@/lib/utils";
 import { SOUND_EVENTS } from "@/lib/sound";
+import { saveFailed } from "@/lib/save-error";
 
 /**
  * Storage key for persisting the video ID
@@ -110,7 +111,12 @@ export default function YouTubePlayer({
    * Load saved video ID from localStorage on mount
    */
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      // Private mode: start with an empty bar.
+    }
     if (saved) {
       setVideoId(saved);
       setVideoUrl(`https://youtu.be/${saved}`);
@@ -153,8 +159,12 @@ export default function YouTubePlayer({
     const id = extractVideoId(videoUrl);
     if (id) {
       setVideoId(id);
-      localStorage.setItem(STORAGE_KEY, id);
       setIsCollapsed(false);
+      try {
+        localStorage.setItem(STORAGE_KEY, id);
+      } catch (error) {
+        saveFailed("the music link", error);
+      }
     }
   }, [videoUrl]);
 
@@ -166,7 +176,11 @@ export default function YouTubePlayer({
     setVideoUrl("");
     setIsPlaying(false);
     setPlayer(null);
-    localStorage.removeItem(STORAGE_KEY);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (error) {
+      saveFailed("the music link", error);
+    }
   }, []);
 
   /**

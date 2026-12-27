@@ -35,9 +35,11 @@ import { formatJotLine } from "./jot-utils";
 import { cn } from "@/lib/utils";
 
 export function QuickJot(): JSX.Element | null {
-  const { isJotOpen, setIsJotOpen, appendJot } = useNotepad();
+  const isJotOpen = useNotepad((s) => s.isJotOpen);
+  const setIsJotOpen = useNotepad((s) => s.setIsJotOpen);
+  const appendJot = useNotepad((s) => s.appendJot);
   const { state: pomoState } = usePomoStatus();
-  const { tag } = useTag();
+  const tag = useTag((s) => s.tag);
 
   const [text, setText] = useState("");
   const [mounted, setMounted] = useState(false);

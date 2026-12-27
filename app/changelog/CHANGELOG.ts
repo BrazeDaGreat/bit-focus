@@ -3,6 +3,36 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
+## \`v0.26.3-beta\` (2026-12-28) — Pocket Timer & Stability
+- Changed: Phones have a new, simpler interface with three tabs: Timer, Tasks and More. The app opens on the timer, and text and buttons are larger throughout. Desktop and tablet keep their layout.
+- Changed: The phone timer shows large minutes, the task or tag you're focusing on and one main button. The screen fills from the bottom as time passes. While focus runs, only Pause, your task and Full screen stand out. Pause first to end a session; it's saved as before.
+- Added: Tap the task on the phone timer to choose another task or a tag. If a session is running, the time so far is saved first.
+- Added: Tap the focus and break lengths on the phone timer to change them in a drawer, without leaving the timer.
+- Added: Full screen has its own button on the phone timer, and starts the task you chose.
+- Changed: Tasks on phones is one list: Due, Starred, then Everything else. Tick a task off, press play to focus on it, or add one at the bottom with the same shorthand as on desktop.
+- Improved: Brain dump works on phones: tap AI next to Add a task, and type or paste a rough list. It opens in a drawer with larger controls for reviewing projects, deadlines and estimates.
+- Changed: More lists Calendar, Notes, AI chat, Rewards, History, Theme, Settings and your account on phones.
+- Removed: Phones no longer show the dashboard, charts, session goal, multitask, YouTube, notepad, quick message, ambience, task filters, weekly review or project editing. They stay on larger screens, and +5 min stays in Full screen.
+- Improved: Section tabs in Settings are easier to tap on phones, and the open section stays in view.
+- Fixed: Sideways scrollbars are as thin as the others in Calendar, Settings, Notes and everywhere else.
+- Added: If a page stops working, a recovery screen offers Try again, Reload and Export backup. The sidebar and a running timer carry on.
+- Added: Choose what a reload does to a running timer in Settings → Timer: Keep running, Pause and ask, or Pause. Pause and ask is the default: the timer pauses, and a message says how long you were away and offers to resume. Closing and reopening the tab counts as a reload.
+- Added: After your first saved session, the app asks the browser to protect your data from automatic cleanup. Browsers that need your permission show a short explanation first.
+- Added: A backup reminder, at most once every 14 days, for anyone with 10 or more sessions, no account, no automatic backup and no recent backup file. It never appears while the timer runs.
+- Added: Updates wait for you. When a new version is ready, a message offers Reload; a running timer keeps running through it, and other open tabs keep working on the version they started with.
+- Fixed: If the browser can't open your saved data, the app says so and lets you try again. It used to show the first-time setup, which could overwrite your profile.
+- Fixed: Lists that fail to load show what went wrong with Try again, instead of an empty list, zero totals or a loading screen that never ends.
+- Fixed: Opening the command palette or receiving synced changes no longer blanks the Projects page or clears text you were typing there.
+- Fixed: Changes that can't be saved now say what wasn't saved and offer Retry where it is safe to repeat. Dialogs stay open with what you typed.
+- Fixed: "Couldn't save" on a note stays visible while you keep typing, until a save succeeds.
+- Fixed: Renaming or deleting a reward category can be retried if it fails, without leaving items behind.
+- Improved: Pages download much less before they open: Notes about 60% less, AI chat 45%, Focus 39%, Projects 32% and Calendar 20%. Editors, charts, dialogs and the music player load when you need them, and still work offline.
+- Improved: Moving between pages reuses data already loaded, and reads it again only after something changed. Loading placeholders appear on the first load only.
+- Improved: While the timer runs, only the clock itself redraws each second, not the whole page around it.
+- Improved: Projects, Focus, Calendar, Rewards, Settings, AI chat, Focus history, Changelog and shared notes show their layout right away while loading.
+- Removed: Seven packages the app no longer needs. Dates now use one library throughout.
+- Technical: Data stores share one change-aware loader that also notices writes from other tabs, covered by new tests along with storage care and app updates.
+
 ## \`v0.26.2-beta\` (2026-12-27) — Brain Dump
 - Added: Brain dump in Projects turns a rough task list into drafts using your existing AI configuration. It extracts task details into Notes, deadlines and time estimates, and can group tasks across multiple projects. Review and edit drafts, assign unmatched projects, or skip tasks before adding the batch.
 - Improved: Review task deadlines with a themed calendar and a time picker with separate hour, minute and AM/PM controls.

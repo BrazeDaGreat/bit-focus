@@ -14,8 +14,14 @@ import { earnedFor, formatGems, parseGems } from "@/lib/rewards";
 import { cn } from "@/lib/utils";
 
 export default function RewardSettings() {
-  const settings = useRewardSettings();
-  const { rate, tagRates, update, setTagRate, nudgeTagRate } = settings;
+  const rate = useRewardSettings((s) => s.rate);
+  const tagRates = useRewardSettings((s) => s.tagRates);
+  const debtCap = useRewardSettings((s) => s.debtCap);
+  const loanInterestPercent = useRewardSettings((s) => s.loanInterestPercent);
+  const loanRepayPercent = useRewardSettings((s) => s.loanRepayPercent);
+  const update = useRewardSettings((s) => s.update);
+  const setTagRate = useRewardSettings((s) => s.setTagRate);
+  const nudgeTagRate = useRewardSettings((s) => s.nudgeTagRate);
   const savedTags = useTag((s) => s.savedTags);
   const tags = [...savedTags, ...Object.keys(tagRates).filter((tag) => !savedTags.some((saved) => saved.t === tag)).map((t) => ({ t, c: undefined }))];
 
@@ -51,17 +57,17 @@ export default function RewardSettings() {
         <Well>
           <Row id="reward-debt-cap" label="Debt cap" hint="How far below zero a redemption can take your balance. Zero means never.">
             <Suffixed suffix="gems">
-              <AmountInput id="reward-debt-cap" label="Debt cap in gems" amount={settings.debtCap} onChange={(debtCap) => update({ debtCap })} />
+              <AmountInput id="reward-debt-cap" label="Debt cap in gems" amount={debtCap} onChange={(debtCap) => update({ debtCap })} />
             </Suffixed>
           </Row>
           <Row id="reward-interest" label="Loan interest" hint="Default for new loans.">
             <Suffixed suffix="%">
-              <NumberInput id="reward-interest" label="Loan interest percent" value={settings.loanInterestPercent} max={100} onChange={(loanInterestPercent) => update({ loanInterestPercent })} />
+              <NumberInput id="reward-interest" label="Loan interest percent" value={loanInterestPercent} max={100} onChange={(loanInterestPercent) => update({ loanInterestPercent })} />
             </Suffixed>
           </Row>
           <Row id="reward-repay" label="Repayment share" hint="Default share of each earning that repays a loan.">
             <Suffixed suffix="%">
-              <NumberInput id="reward-repay" label="Percent of each earning used to repay loans" value={settings.loanRepayPercent} max={100} onChange={(loanRepayPercent) => update({ loanRepayPercent })} />
+              <NumberInput id="reward-repay" label="Percent of each earning used to repay loans" value={loanRepayPercent} max={100} onChange={(loanRepayPercent) => update({ loanRepayPercent })} />
             </Suffixed>
           </Row>
         </Well>
@@ -72,19 +78,21 @@ export default function RewardSettings() {
 
 /** Reward events for the Discord webhook. Rendered inside the Notifications webhook well. */
 export function RewardWebhookRows({ disabled }: { disabled: boolean }) {
-  const settings = useRewardSettings();
-  const { update } = settings;
+  const webhookRedeem = useRewardSettings((s) => s.webhookRedeem);
+  const webhookEarn = useRewardSettings((s) => s.webhookEarn);
+  const webhookEarnMin = useRewardSettings((s) => s.webhookEarnMin);
+  const update = useRewardSettings((s) => s.update);
   return (
     <>
       <Row id="reward-webhook-redeem" label="Post redemptions">
-        <Switch id="reward-webhook-redeem" disabled={disabled} checked={settings.webhookRedeem} onCheckedChange={(webhookRedeem) => update({ webhookRedeem })} />
+        <Switch id="reward-webhook-redeem" disabled={disabled} checked={webhookRedeem} onCheckedChange={(webhookRedeem) => update({ webhookRedeem })} />
       </Row>
       <Row id="reward-webhook-earn" label="Post earnings">
-        <Switch id="reward-webhook-earn" disabled={disabled} checked={settings.webhookEarn} onCheckedChange={(webhookEarn) => update({ webhookEarn })} />
+        <Switch id="reward-webhook-earn" disabled={disabled} checked={webhookEarn} onCheckedChange={(webhookEarn) => update({ webhookEarn })} />
       </Row>
       <Row id="reward-webhook-min" label="Smallest earning to post">
         <Suffixed suffix="gems">
-          <AmountInput id="reward-webhook-min" label="Minimum earning to post in gems" amount={settings.webhookEarnMin} disabled={disabled || !settings.webhookEarn} onChange={(webhookEarnMin) => update({ webhookEarnMin })} />
+          <AmountInput id="reward-webhook-min" label="Minimum earning to post in gems" amount={webhookEarnMin} disabled={disabled || !webhookEarn} onChange={(webhookEarnMin) => update({ webhookEarnMin })} />
         </Suffixed>
       </Row>
     </>

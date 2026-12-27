@@ -23,6 +23,8 @@ import type { SoundPreset } from "@/lib/sound";
 export interface Preferences {
   /** Keep a running timer running through a reload or a closed tab */
   resumeTimerOnReload: boolean;
+  /** When a reload paused the timer, offer to resume it. Only read while `resumeTimerOnReload` is off */
+  offerTimerResume: boolean;
   /** Show a system notification when a Pomodoro phase ends */
   phaseNotifications: boolean;
   /** Start the break on its own when a focus block ends */
@@ -50,6 +52,7 @@ interface PreferencesState extends Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   resumeTimerOnReload: false,
+  offerTimerResume: true,
   phaseNotifications: false,
   autoStartBreaks: false,
   autoStartFocus: false,

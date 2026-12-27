@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { addDays, nextMonday } from "date-fns";
 import { toast } from "sonner";
+import { taskSaveFailed } from "./task-save-failed";
 import { useTasks } from "@/hooks/useTasks";
 import { dateInput, taskDeadline, taskDeadlineFields, type Task } from "@/lib/tasks";
 import { DeadlinePicker } from "./TaskPickers";
@@ -26,7 +27,6 @@ export function TaskRowActions({ task, children, onOpen, onComplete, onFocus, op
   brief?: boolean;
 }) {
   const updateTask = useTasks(state => state.updateTask);
-  const toggleStar = useTasks(state => state.toggleStar);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const [anchor, setAnchor] = useState({ x: 0, y: 0 });
   const [panel, setPanel] = useState<"date" | "time" | null>(null);
@@ -50,10 +50,10 @@ export function TaskRowActions({ task, children, onOpen, onComplete, onFocus, op
     panelRef.current = next;
     setPanel(next);
   }
-  async function save(updates: Partial<Task>) {
+  async function save(updates: Partial<Task>): Promise<boolean> {
     if (task.id == null) return false;
     try { await updateTask(task.id, updates); return true; }
-    catch (error) { toast.error(error instanceof Error ? error.message : "Could not update task"); return false; }
+    catch (error) { taskSaveFailed("the task", error, () => void save(updates)); return false; }
   }
   const disabled = task.id == null || !!task.deletedAt;
   return <div ref={row} tabIndex={-1} className="min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-primary [@media(hover:none)]:select-none"
@@ -89,7 +89,7 @@ export function TaskRowActions({ task, children, onOpen, onComplete, onFocus, op
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
           onCloseAutoFocus={(event) => { event.preventDefault(); if (!panelRef.current) restoreFocus(); }}>
           <Menu.Item className={item} disabled={disabled} onSelect={() => {
-            void toggleStar(task.id!).catch(() => toast.error("Could not update task"));
+            void save({ starredAt: task.starredAt != null ? null : Date.now() });
           }}>{task.starredAt != null ? "Unstar" : "Star"}</Menu.Item>
           <Menu.Item className={item} onSelect={onOpen}>{openLabel}</Menu.Item>
           {!brief && <Menu.Item className={item} disabled={disabled} onSelect={onComplete}>{task.completedAt ? "Reopen" : "Complete"}</Menu.Item>}

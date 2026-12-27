@@ -13,7 +13,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import type { FocusSession } from "@/hooks/useFocus";
-import dayjs from "dayjs";
+import { endOfDay, startOfDay } from "date-fns";
 
 export type SortKey = "startTime" | "endTime" | "tag" | "duration";
 export type SortDir = "asc" | "desc";
@@ -59,8 +59,9 @@ export function sessionDurationMs(s: FocusSession): number {
 export function useFocusTable(sessions: FocusSession[]) {
   const [filters, setFiltersState] =
     useState<FocusTableFiltersState>(EMPTY_FILTERS);
-  const [sortKey, setSortKey] = useState<SortKey>("startTime");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [{ sortKey, sortDir }, setSort] = useState<{ sortKey: SortKey; sortDir: SortDir }>(
+    { sortKey: "startTime", sortDir: "desc" }
+  );
   const [page, setPage] = useState(0);
   const [pageSize, setPageSizeState] = useState(25);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -85,12 +86,10 @@ export function useFocusTable(sessions: FocusSession[]) {
   }, []);
 
   const toggleSort = useCallback((key: SortKey) => {
-    setSortKey((prevKey) => {
-      setSortDir((prevDir) =>
-        prevKey === key ? (prevDir === "asc" ? "desc" : "asc") : "desc"
-      );
-      return key;
-    });
+    setSort((prev) => ({
+      sortKey: key,
+      sortDir: prev.sortKey === key && prev.sortDir === "desc" ? "asc" : "desc",
+    }));
     setPage(0);
   }, []);
 
@@ -102,20 +101,20 @@ export function useFocusTable(sessions: FocusSession[]) {
   const filtered = useMemo(() => {
     const search = filters.search.trim().toLowerCase();
     const tagSet = new Set(filters.tags);
-    const from = filters.dateRange?.from
-      ? dayjs(filters.dateRange.from).startOf("day")
-      : null;
-    const to = filters.dateRange?.to
-      ? dayjs(filters.dateRange.to).endOf("day")
-      : from
-      ? dayjs(filters.dateRange!.from).endOf("day")
-      : null;
+    // A single picked day is both ends of the range.
+    const first = filters.dateRange?.from;
+    const last = filters.dateRange?.to ?? first;
+    const from = first ? startOfDay(first).getTime() : null;
+    const to = last ? endOfDay(last).getTime() : null;
 
     const result = sessions.filter((s) => {
       if (search && !s.tag.toLowerCase().includes(search)) return false;
       if (tagSet.size > 0 && !tagSet.has(s.tag)) return false;
-      if (from && dayjs(s.startTime).isBefore(from)) return false;
-      if (to && dayjs(s.startTime).isAfter(to)) return false;
+      if (from !== null || to !== null) {
+        const start = new Date(s.startTime).getTime();
+        if (from !== null && start < from) return false;
+        if (to !== null && start > to) return false;
+      }
       const minutes = sessionDurationMs(s) / 60000;
       if (filters.minDuration !== undefined && minutes < filters.minDuration)
         return false;

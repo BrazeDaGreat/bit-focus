@@ -44,15 +44,13 @@ export default function ProviderButtons({
   onConnected?: () => void;
   className?: string;
 }): JSX.Element {
-  const {
-    providers,
-    loadProviders,
-    loadingProviders,
-    signIn,
-    signingIn,
-    pendingProvider,
-    error,
-  } = useAuth();
+  const providers = useAuth((s) => s.providers);
+  const loadProviders = useAuth((s) => s.loadProviders);
+  const loadingProviders = useAuth((s) => s.loadingProviders);
+  const signIn = useAuth((s) => s.signIn);
+  const signingIn = useAuth((s) => s.signingIn);
+  const pendingProvider = useAuth((s) => s.pendingProvider);
+  const error = useAuth((s) => s.error);
 
   useEffect(() => {
     loadProviders();

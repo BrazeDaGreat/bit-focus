@@ -5,6 +5,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight } from "lucide-react";
 import { addDays, format, isSameDay, startOfDay, startOfWeek } from "date-fns";
 import { toast } from "sonner";
+import { saveFailed } from "@/lib/save-error";
 import { useTimeblocks, type SeriesScope } from "@/hooks/useTimeblocks";
 import { useProjects } from "@/hooks/useProjects";
 import type { FocusSession } from "@/hooks/useFocus";
@@ -95,7 +96,8 @@ interface TemplatePanel {
 
 export function CalendarMenu(props: CalendarMenuProps) {
   const { menu, filters, display, onPanelChange } = props;
-  const store = useTimeblocks();
+  const timeblocks = useTimeblocks((state) => state.timeblocks);
+  const templates = useTimeblocks((state) => state.templates);
   const projects = useProjects((state) => state.projects);
   const [panel, setPanel] = useState<TemplatePanel | null>(null);
   const [name, setName] = useState("");
@@ -108,9 +110,9 @@ export function CalendarMenu(props: CalendarMenuProps) {
   const target = menu?.target;
   const day = target?.kind === "slot" ? target.day : target?.event.start || props.now;
   const occurrence = target?.kind === "block" ? target.event.occurrence : undefined;
-  const dayOccurrences = expandTimeblocks(store.timeblocks, startOfDay(day), addDays(startOfDay(day), 1)).filter((item) => item.day === dayKey(day));
+  const dayOccurrences = expandTimeblocks(timeblocks, startOfDay(day), addDays(startOfDay(day), 1)).filter((item) => item.day === dayKey(day));
   async function run(action: () => Promise<void>, message?: string) {
-    try { await action(); if (message) toast.success(message); } catch { toast.error("Could not update calendar"); }
+    try { await action(); if (message) toast.success(message); } catch (error) { saveFailed("the calendar change", error); }
   }
   function openPanel(kind: TemplatePanel["kind"], template?: TimeblockTemplate) {
     setName(template?.name || "");
@@ -119,6 +121,7 @@ export function CalendarMenu(props: CalendarMenuProps) {
   async function submitPanel() {
     if (!panel || busy) return;
     setBusy(true);
+    const store = useTimeblocks.getState();
     try {
       if (panel.kind === "delete") await store.removeTemplate(panel.template!.id!);
       else if (panel.kind === "rename") await store.renameTemplate(panel.template!.id!, name.trim());
@@ -132,13 +135,13 @@ export function CalendarMenu(props: CalendarMenuProps) {
       }
       toast.success(panel.kind === "delete" ? "Template deleted" : panel.kind === "rename" ? "Template renamed" : "Day saved as template");
       setPanel(null);
-    } catch { toast.error("Could not update template"); } finally { setBusy(false); }
+    } catch (error) { saveFailed("the template", error); } finally { setBusy(false); }
   }
   function updateBlock(updates: Partial<TimeBlock>) {
     if (occurrence) void run(() => editCalendarOccurrence(occurrence, updates, occurrence.recurring ? "all" : "this"), occurrence.recurring ? "Series updated" : "Block updated");
   }
   function deleteBlock(scope: SeriesScope) {
-    if (occurrence) void run(() => store.removeOccurrence(occurrence, scope), scope === "all" ? "Series deleted" : "Block deleted");
+    if (occurrence) void run(() => useTimeblocks.getState().removeOccurrence(occurrence, scope), scope === "all" ? "Series deleted" : "Block deleted");
   }
   return <>
     <Menu.Root open={!!menu} modal={false} onOpenChange={(open) => { if (!open) props.onClose(); }}>
@@ -215,21 +218,21 @@ export function CalendarMenu(props: CalendarMenuProps) {
             </Item>}
             <Item disabled={!dayOccurrences.length} onSelect={() => openPanel("save")}>Save day as template…</Item>
             {!dayOccurrences.length && <Menu.Label className="px-3 pb-2 text-xs font-normal text-muted-foreground">Plan a block first to save this day.</Menu.Label>}
-            <Sub label="Apply template" disabled={!store.templates.length}>{store.templates.map((template) => <Sub key={template.id} label={template.name}>{([[1, "This day"], [5, "Mon–Fri this week"], [7, "Whole week"]] as const).map(([count, label]) => <Item
+            <Sub label="Apply template" disabled={!templates.length}>{templates.map((template) => <Sub key={template.id} label={template.name}>{([[1, "This day"], [5, "Mon–Fri this week"], [7, "Whole week"]] as const).map(([count, label]) => <Item
               key={count}
               onSelect={() => void run(async () => {
                 const first = count === 1 ? startOfDay(day) : startOfWeek(day, { weekStartsOn: 1 });
-                const added = await store.applyTemplate(template, Array.from({ length: count }, (_, index) => addDays(first, index)));
+                const added = await useTimeblocks.getState().applyTemplate(template, Array.from({ length: count }, (_, index) => addDays(first, index)));
                 toast.success(`${added} blocks added`, { description: count === 1 ? format(first, "EEEE, MMM d") : `Week of ${format(first, "MMM d")}` });
               })}>{label}</Item>)}</Sub>)}</Sub>
-            <Sub label="Manage templates" disabled={!store.templates.length}>{store.templates.map((template) => <Sub key={template.id} label={template.name}>
+            <Sub label="Manage templates" disabled={!templates.length}>{templates.map((template) => <Sub key={template.id} label={template.name}>
               <Item onSelect={() => openPanel("rename", template)}>Rename…</Item>
               <Item destructive onSelect={() => openPanel("delete", template)}>Delete…</Item>
             </Sub>)}</Sub>
             {isSameDay(day, props.now) && props.canShift && <Sub label="Running late?">{[[15, "+15m"], [30, "+30m"], [60, "+1h"], [-15, "−15m"]].map(([minutes, label]) => <Item
               key={minutes}
               onSelect={() => void run(async () => {
-                const count = await store.shiftRestOfDay(Number(minutes));
+                const count = await useTimeblocks.getState().shiftRestOfDay(Number(minutes));
                 toast.success(`${count} blocks shifted ${Number(minutes) < 0 ? "earlier" : "later"}`, { description: `${Math.abs(Number(minutes))} minutes · today only` });
               })}>
               <span className="font-mono tabular-nums">{label}</span>

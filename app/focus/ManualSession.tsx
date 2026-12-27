@@ -29,7 +29,7 @@ import type { JSX, ReactElement } from "react";
 import { Controller, useForm, useWatch, type SubmitHandler } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
-import dayjs from "dayjs";
+import { format } from "date-fns";
 
 /**
  * Zod schema for form validation
@@ -66,7 +66,7 @@ const getDefaults = (occurrence?: TimeblockOccurrence): FormData => {
   const duration = occurrence ? Math.round((+occurrence.end - +start) / 1000) : 25 * 60;
   return {
     tag: occurrence?.block.tag ?? "",
-    startDate: dayjs(start).format("YYYY-MM-DD"),
+    startDate: format(start, "yyyy-MM-dd"),
     startHour: hours === 0 ? 12 : hours > 12 ? hours - 12 : hours,
     startMinute: start.getMinutes(),
     startPeriod: hours >= 12 ? "PM" : "AM",
@@ -94,13 +94,14 @@ export default function ManualSessionDialog({
   trigger,
   occurrence,
   onClose,
+  defaultOpen = false,
 }:
-  | { trigger: ReactElement; occurrence?: never; onClose?: never }
-  | { trigger?: never; occurrence: TimeblockOccurrence; onClose: () => void }
+  | { trigger: ReactElement; occurrence?: never; onClose?: never; defaultOpen?: boolean }
+  | { trigger?: never; occurrence: TimeblockOccurrence; onClose: () => void; defaultOpen?: never }
 ): JSX.Element {
-  const { savedTags } = useTag();
+  const savedTags = useTag((s) => s.savedTags);
   const rewardSettings = useRewardSettings();
-  const [open, setOpen] = useState(!!occurrence);
+  const [open, setOpen] = useState(!!occurrence || defaultOpen);
   const saving = useRef(false);
 
   const {
@@ -153,19 +154,14 @@ export default function ManualSessionDialog({
     }
 
     saving.current = true;
-    try {
-      const block = occurrence?.block;
-      await addSessionWithUndo(data.tag, startTime, endTime, includeGems,
-        block && { taskUid: block.taskUid, projectUid: block.projectUid },
-      );
-      setOpen(false);
-      onClose?.();
-    } catch (error) {
-      console.error("Failed to add manual focus session:", error);
-      toast.error("Couldn't save the session. Try again.");
-    } finally {
-      saving.current = false;
-    }
+    const block = occurrence?.block;
+    const saved = await addSessionWithUndo(data.tag, startTime, endTime, includeGems,
+      block && { taskUid: block.taskUid, projectUid: block.projectUid },
+    );
+    saving.current = false;
+    if (!saved) return;
+    setOpen(false);
+    onClose?.();
   };
 
   return (

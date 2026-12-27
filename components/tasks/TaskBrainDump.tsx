@@ -27,10 +27,10 @@ interface BrainDumpProps {
   onAdded: (destination: ProjectScope, originalText: string) => void;
 }
 
-const button = "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50";
+const button = "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50 phone:h-12 phone:rounded-xl phone:px-4 phone:text-base";
 const primary = cn(button, "bg-primary text-primary-foreground hover:bg-primary/90");
 const quiet = cn(button, "text-muted-foreground hover:bg-muted/60");
-const field = "w-full min-w-0 rounded-lg bg-transparent px-2 text-base outline-none focus:bg-background focus:ring-2 focus:ring-primary/40 sm:text-sm";
+const field = "w-full min-w-0 rounded-lg bg-transparent px-2 text-base outline-none focus:bg-background focus:ring-2 focus:ring-primary/40 sm:text-sm phone:text-base";
 
 export function TaskBrainDump({ open, initialText, initialProjectId, projects, onClose, onAdded }: BrainDumpProps) {
   const config = useAIChat((state) => state.aiConfig);
@@ -161,7 +161,7 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
       dialogContentClassName="flex max-h-[90dvh] flex-col rounded-2xl p-5 shadow-xs sm:max-w-xl"
       dialogHeaderClassName="gap-1 pr-6 text-left"
       dialogBodyClassName="flex min-h-0 flex-col gap-3"
-      bodyClassName="flex min-h-0 flex-col gap-3 overflow-hidden pt-2"
+      bodyClassName="flex min-h-0 flex-col gap-3 overflow-hidden px-4 pt-2"
     >
       {!review && (
         <fieldset disabled={busy} className="flex min-w-0 shrink-0 items-center gap-3 text-sm">
@@ -233,15 +233,15 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
           </>
         ) : config && !configured ? (
           <>
-            <p className="text-xs text-muted-foreground">Set up your AI provider and choose a default model first.</p>
-            <Link href="/ai" target="_blank" className={primary}>Open AI Chat</Link>
+            <p className="text-xs text-muted-foreground phone:text-sm">Set up your AI provider and choose a default model first.</p>
+            <Link href="/ai" target="_blank" className={cn(primary, "shrink-0")}>Open AI Chat</Link>
           </>
         ) : (
           <>
             {busy ? (
               <button type="button" className={quiet} onClick={() => request.current?.abort()}>Stop</button>
             ) : (
-              <span className="min-w-0 truncate text-xs text-muted-foreground" title={modelId}>
+              <span className="min-w-0 truncate text-xs text-muted-foreground phone:text-sm" title={modelId}>
                 {config ? `Using ${modelId}` : "Loading AI settings…"}
               </span>
             )}
@@ -275,7 +275,7 @@ function GroupDestination({ group, projects, disabled, onChange }: GroupDestinat
       <div className="min-w-0 flex-1 [&>button]:mt-0">
         <ProjectPicker projects={projects} value={group.projectId} onChange={onChange} />
       </div>
-      <span className="text-xs text-muted-foreground">
+      <span className="text-xs text-muted-foreground phone:text-sm">
         <span className="font-mono tabular-nums">{count}</span> {count === 1 ? "task" : "tasks"}
       </span>
     </fieldset>
@@ -314,35 +314,35 @@ function DraftTimePicker({ value, onChange, disabled, number }: {
     }}>
       <PopoverTrigger asChild>
         <button type="button" disabled={disabled} aria-label={`Task ${number} time: ${value ? display : "No time"}`}
-          className="flex h-8 items-center gap-1.5 rounded-lg bg-background/70 px-2 text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+          className="flex h-8 items-center gap-1.5 rounded-lg bg-background/70 px-2 text-xs phone:h-12 phone:px-3 phone:text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
           <Clock3 className="size-3.5 text-muted-foreground" />
           <span>{display}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" collisionPadding={10} className="w-64 rounded-xl p-3">
+      <PopoverContent align="start" collisionPadding={10} className="w-64 rounded-xl p-3 phone:w-76">
         <form onSubmit={(event) => { event.preventDefault(); save(); }}>
-        <p className="text-xs font-medium">Deadline time</p>
+        <p className="text-xs font-medium phone:text-base">Deadline time</p>
         <div className="mt-2 flex items-end gap-2">
-          <label className="min-w-0 flex-1 text-[11px] text-muted-foreground">Hour
+          <label className="min-w-0 flex-1 text-[11px] text-muted-foreground phone:text-sm">Hour
             <input type="text" inputMode="numeric" maxLength={2} value={hour} onChange={(event) => setHour(event.target.value.replace(/\D/g, ""))}
               aria-invalid={!!hour && (Number(hour) < 1 || Number(hour) > 12)}
-              className="mt-1 h-9 w-full rounded-lg bg-muted px-2 text-center font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              className="mt-1 h-9 w-full rounded-lg bg-muted px-2 text-center font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40 phone:h-12 phone:text-base" />
           </label>
-          <span className="pb-2 font-medium text-muted-foreground">:</span>
-          <label className="min-w-0 flex-1 text-[11px] text-muted-foreground">Minute
+          <span className="pb-2 font-medium text-muted-foreground phone:pb-3">:</span>
+          <label className="min-w-0 flex-1 text-[11px] text-muted-foreground phone:text-sm">Minute
             <input type="text" inputMode="numeric" maxLength={2} value={minute} onChange={(event) => setMinute(event.target.value.replace(/\D/g, ""))}
               aria-invalid={!!minute && Number(minute) > 59}
-              className="mt-1 h-9 w-full rounded-lg bg-muted px-2 text-center font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+              className="mt-1 h-9 w-full rounded-lg bg-muted px-2 text-center font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40 phone:h-12 phone:text-base" />
           </label>
-          <div role="group" aria-label="Time of day" className="flex h-9 rounded-lg bg-muted p-0.5">
+          <div role="group" aria-label="Time of day" className="flex h-9 rounded-lg bg-muted p-0.5 phone:h-12">
             {(["AM", "PM"] as const).map((option) => <button key={option} type="button" aria-pressed={period === option} onClick={() => setPeriod(option)}
-              className={cn("rounded-md px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary", period === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{option}</button>)}
+              className={cn("rounded-md px-2 text-xs font-medium phone:px-3 phone:text-base focus-visible:outline-2 focus-visible:outline-primary", period === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{option}</button>)}
           </div>
         </div>
-        {!valid && <p className="mt-2 text-xs text-destructive">Enter an hour from 1–12 and a minute from 0–59.</p>}
+        {!valid && <p className="mt-2 text-xs text-destructive phone:text-sm">Enter an hour from 1–12 and a minute from 0–59.</p>}
         <div className="mt-3 flex items-center justify-between gap-2">
-          <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">Clear</button>
-          <button type="submit" disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">Set time</button>
+          <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="rounded-lg px-2 py-1.5 text-xs phone:h-12 phone:px-4 phone:text-base text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">Clear</button>
+          <button type="submit" disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-xs phone:h-12 phone:px-4 phone:text-base font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">Set time</button>
         </div>
         </form>
       </PopoverContent>
@@ -357,7 +357,8 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
     <div className="flex items-start gap-1 rounded-lg p-1 hover:bg-muted/60 focus-within:bg-muted">
       <Checkbox
         aria-label={`Include task ${number}`}
-        className="mx-2 mt-2.5 size-5 rounded-md"
+        // The box stays small on phones; its touch area does not.
+        className="relative mx-2 mt-2.5 size-5 rounded-md phone:mt-3 phone:size-6 phone:after:absolute phone:after:-inset-3"
         disabled={disabled}
         checked={task.included}
         onCheckedChange={(value) => update({ included: value === true })}
@@ -369,10 +370,10 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
             value={task.title}
             onChange={(event) => update({ title: event.target.value })}
             placeholder="Task title"
-            className={cn(field, "h-10 font-medium")}
+            className={cn(field, "h-10 font-medium phone:h-12")}
           />
           {!showDeadline && task.included && (
-            <button type="button" className={cn(quiet, "size-9 shrink-0 px-0")}
+            <button type="button" className={cn(quiet, "size-9 shrink-0 px-0 phone:size-12 phone:px-0")}
               aria-label={`Add deadline to task ${number}`} onClick={() => setShowDeadline(true)}>
               <CalendarPlus className="size-4" />
             </button>
@@ -384,10 +385,10 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
           onChange={(event) => update({ notes: event.target.value })}
           rows={1}
           placeholder="Add notes…"
-          className={cn(field, "block max-h-36 resize-none py-1 text-muted-foreground [field-sizing:content] focus:text-foreground sm:text-xs")}
+          className={cn(field, "block max-h-36 resize-none py-1 text-muted-foreground [field-sizing:content] focus:text-foreground sm:text-xs phone:text-base")}
         />
         <div className="flex flex-wrap items-center gap-1 px-1 pt-1 font-mono text-xs tabular-nums">
-          <label className="flex items-center gap-1 rounded-lg bg-background/70 px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary/40">
+          <label className="flex items-center gap-1 rounded-lg bg-background/70 px-2 py-1.5 phone:h-12 phone:gap-2 phone:px-3 phone:text-base focus-within:ring-2 focus-within:ring-primary/40">
             <Clock3 className="size-3.5 text-muted-foreground" />
             <input aria-label={`Task ${number} estimate`} className="w-[8ch] bg-transparent outline-none"
               placeholder="Estimate" value={task.estimate}
@@ -397,7 +398,7 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
           {showDeadline && <>
             <DatePicker label={`Task ${number} deadline`} value={task.day} placeholder="Add date"
               onChange={(day) => update({ day })} onClear={() => update({ day: "", time: "" })}
-              className="h-8 w-auto border-0 bg-background/70 px-2 text-xs shadow-none" />
+              className="h-8 w-auto border-0 bg-background/70 px-2 text-xs shadow-none phone:h-12 phone:px-3 phone:text-sm" />
             <DraftTimePicker number={number} value={task.time} disabled={disabled || !task.included || !task.day}
               onChange={(time) => update({ time })} />
           </>}

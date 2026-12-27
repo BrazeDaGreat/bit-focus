@@ -32,8 +32,11 @@ const PICKER_DESCRIPTION =
  */
 export default function MultitaskRow(): JSX.Element {
   const { state } = usePomoStatus();
-  const { tag: globalTag, savedTags } = useTag();
-  const { multitask, setMultitask, clearMultitask } = useMultitask();
+  const globalTag = useTag((s) => s.tag);
+  const savedTags = useTag((s) => s.savedTags);
+  const multitask = useMultitask((s) => s.multitask);
+  const setMultitask = useMultitask((s) => s.setMultitask);
+  const clearMultitask = useMultitask((s) => s.clearMultitask);
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
 

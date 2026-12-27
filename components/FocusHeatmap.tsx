@@ -8,6 +8,7 @@ import { useFocus } from "@/hooks/useFocus";
 import { focusYear } from "@/lib/focus-year";
 import { cn, durationFromSeconds, formatTimeNew, humanDuration } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import LoadError from "@/components/LoadError";
 
 const COLORS = [
   "var(--muted)",
@@ -30,7 +31,9 @@ function exactTime(seconds: number) {
 }
 
 export default function FocusHeatmap({ year }: { year: number }) {
-  const { focusSessions, loadingFocusSessions } = useFocus();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
+  const loadError = useFocus((s) => s.loadError);
   const calendarEnabled = useConfig((s) => s.featureToggles.calendar);
   const { days, total, active, best, streak } = useMemo(
     () => focusYear(focusSessions, year),
@@ -43,6 +46,10 @@ export default function FocusHeatmap({ year }: { year: number }) {
   const selected = days[selectedIndex];
   const scroller = useRef<HTMLDivElement>(null);
   const weeks = days[days.length - 1].week + 1;
+
+  useEffect(() => {
+    void useFocus.getState().ensureLoaded();
+  }, []);
 
   // Show the relevant part of the year on phones without scrolling the page.
   useEffect(() => {
@@ -66,6 +73,9 @@ export default function FocusHeatmap({ year }: { year: number }) {
   }
 
   if (loadingFocusSessions) return <Skeleton className="h-64 w-full rounded-xl" />;
+  if (loadError && focusSessions.length === 0) {
+    return <LoadError what="your focus history" retry={useFocus.getState().loadFocusSessions} />;
+  }
 
   return (
     <div className="min-w-0 space-y-5">

@@ -6,17 +6,14 @@
  * information rather than an error: everything stored on the device keeps
  * working, and only network features (sync, AI chat, webhooks) wait.
  *
- * Also registers the service worker that lets the installed app open
- * without a connection.
- *
- * @fileoverview Connection status chip and service worker registration
+ * @fileoverview Connection status chip
  * @author BIT Focus Development Team
  * @since v0.23.0-beta
  */
 
 "use client";
 
-import { useEffect, useSyncExternalStore, type JSX } from "react";
+import { useSyncExternalStore, type JSX } from "react";
 import { FaPlugCircleXmark } from "react-icons/fa6";
 
 function subscribe(onChange: () => void): () => void {
@@ -39,16 +36,6 @@ export function useOnline(): boolean {
 
 export default function OfflineIndicator(): JSX.Element | null {
   const online = useOnline();
-
-  // Only production builds get a service worker: in development it would
-  // cache hot-reloaded chunks and serve stale code.
-  useEffect(() => {
-    if (process.env.NODE_ENV !== "production") return;
-    if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch((error) => {
-      console.warn("Service worker registration failed:", error);
-    });
-  }, []);
 
   if (online) return null;
 

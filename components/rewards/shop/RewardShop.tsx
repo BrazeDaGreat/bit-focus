@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, MoreHorizontal, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
-import { Skeleton as BaseSkeleton } from "@/components/ui/skeleton";
+import LoadError from "@/components/LoadError";
+import { ShopSkeleton } from "@/components/rewards/RewardsSkeleton";
 import { useRewards, selectBalance } from "@/hooks/useRewards";
 import { useRewardSettings } from "@/hooks/useRewardSettings";
 import type { RewardItem } from "@/lib/db";
@@ -22,20 +23,24 @@ const SORTS = [
 type Sort = typeof SORTS[number][0];
 type CategoryEdit = { from?: string };
 
-function Skeleton({ className, ...props }: ComponentProps<typeof BaseSkeleton>) {
-  return <BaseSkeleton {...props} className={cn("animate-none motion-safe:animate-pulse", className)} />;
-}
-
 export function RewardShop() {
-  const { items, ledger, loading, loaded, discounts, getTotalDiscount } = useRewards();
+  const items = useRewards((s) => s.items);
+  const ledger = useRewards((s) => s.ledger);
+  const loaded = useRewards((s) => s.loaded);
+  const loadError = useRewards((s) => s.loadError);
+  const loadRewards = useRewards((s) => s.loadRewards);
+  const discounts = useRewards((s) => s.discounts);
+  const getTotalDiscount = useRewards((s) => s.getTotalDiscount);
   const balance = useRewards(selectBalance);
-  const { categories, rate, debtCap, moveCategory } = useRewardSettings();
+  const categories = useRewardSettings((s) => s.categories);
+  const rate = useRewardSettings((s) => s.rate);
+  const debtCap = useRewardSettings((s) => s.debtCap);
+  const moveCategory = useRewardSettings((s) => s.moveCategory);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>("featured");
   const [showHidden, setShowHidden] = useState(false);
   const [viewLoaded, setViewLoaded] = useState(false);
-  const [initialLoadFinished, setInitialLoadFinished] = useState(false);
   const [form, setForm] = useState<{ item?: RewardItem } | null>(null);
   const [categoryEdit, setCategoryEdit] = useState<CategoryEdit | null>(null);
   const [redeeming, setRedeeming] = useState<RewardItem | null>(null);
@@ -43,11 +48,6 @@ export function RewardShop() {
   const quickRedeemingRef = useRef(false);
   const [now, setNow] = useState(() => new Date());
   const discount = discounts.length ? getTotalDiscount() : 0;
-  useEffect(() => {
-    void useRewards.getState().ensureLoaded()
-      .catch(() => toast.error("Couldn't load the shop. Refresh to try again."))
-      .finally(() => setInitialLoadFinished(true));
-  }, []);
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("rewards-shop-view") ?? "null");
@@ -126,8 +126,8 @@ export function RewardShop() {
     catch { toast.error("Couldn't redeem the item. Try again."); }
     finally { quickRedeemingRef.current = false; setQuickRedeeming(false); setNow(new Date()); }
   }
-  const emptyTitle = !loaded ? "The shop couldn't load" : !items.length ? "Your reward shelf is empty" : search.trim() ? "No rewards match your search" : category !== null ? "No rewards in this category" : "No visible rewards";
-  const emptyHint = !loaded ? "Refresh the page to try loading your rewards again." : !items.length ? "Add an item to turn your focus into something to look forward to." : search.trim() ? "Try a shorter search, or choose All to search every category." : category !== null ? "Choose All, or add an item to this category." : "Open the shop view menu and turn on Show hidden items, or add an item.";
+  const emptyTitle = !items.length ? "Your reward shelf is empty" : search.trim() ? "No rewards match your search" : category !== null ? "No rewards in this category" : "No visible rewards";
+  const emptyHint = !items.length ? "Add an item to turn your focus into something to look forward to." : search.trim() ? "Try a shorter search, or choose All to search every category." : category !== null ? "Choose All, or add an item to this category." : "Open the shop view menu and turn on Show hidden items, or add an item.";
   return <>
     <ShopContextMenu label="Shop view" menu={viewMenu} className="min-w-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {openMenu => <>
@@ -142,7 +142,7 @@ export function RewardShop() {
           </div>
           <div className="ml-auto flex items-center gap-1"><button type="button" className={cn(QUIET, "w-10 px-0")} aria-label="Shop view and category actions" aria-haspopup="menu" title="Shop view and category actions" onClick={openMenu}><MoreHorizontal aria-hidden className="size-4" /></button><button type="button" className={PRIMARY} disabled={!loaded} onClick={() => setForm({})}><Plus aria-hidden className="size-4" />Add item</button></div>
         </div>
-        {loading || (!loaded && !initialLoadFinished) ? <div role="status" aria-label="Loading rewards" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"><span className="sr-only">Loading rewards…</span>{Array.from({ length: 8 }, (_, index) => <div key={index} className="rounded-2xl border bg-card p-5 shadow-xs"><div className="flex items-center gap-3"><Skeleton className="size-10 rounded-xl" /><Skeleton className="h-4 w-24 rounded-lg" /></div><Skeleton className="mt-4 h-3 w-full rounded-lg" /><Skeleton className="mt-2 h-3 w-2/3 rounded-lg" /><Skeleton className="mt-8 h-6 w-20 rounded-lg" /><Skeleton className="mt-2 h-3 w-28 rounded-lg" /><Skeleton className="mt-4 h-10 w-full rounded-lg" /></div>)}</div>
+        {!loaded ? (loadError ? <LoadError what="your rewards" retry={loadRewards} /> : <ShopSkeleton />)
           : matches.length ? <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{matches.map(item => <RewardItemCard key={item.uid ?? item.id} item={item} items={items} ledger={ledger} categories={categories} discount={discount} balance={balance} rate={rate} debtCap={debtCap} now={now} busy={quickRedeeming} onEdit={item => setForm({ item })} onRedeem={(item, immediately) => { void redeem(item, immediately); }} />)}</div>
             : <div className="rounded-xl bg-muted/40 p-5"><p className="text-sm font-medium">{emptyTitle}</p><p className="mt-1 text-xs text-muted-foreground">{emptyHint}</p></div>}
       </>}

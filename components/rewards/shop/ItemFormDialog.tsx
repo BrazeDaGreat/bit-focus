@@ -19,8 +19,13 @@ export function ItemFormDialog({ item, initialCategory, onClose }: {
   onClose: () => void;
 }) {
   const id = useId();
-  const { items, ledger, discounts, getTotalDiscount } = useRewards();
-  const { categories, rate, addCategory } = useRewardSettings();
+  const items = useRewards((s) => s.items);
+  const ledger = useRewards((s) => s.ledger);
+  const discounts = useRewards((s) => s.discounts);
+  const getTotalDiscount = useRewards((s) => s.getTotalDiscount);
+  const categories = useRewardSettings((s) => s.categories);
+  const rate = useRewardSettings((s) => s.rate);
+  const addCategory = useRewardSettings((s) => s.addCategory);
   const [title, setTitle] = useState(item?.title ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
   const [price, setPrice] = useState(item ? formatGems(item.cost) : "");

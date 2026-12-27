@@ -194,7 +194,7 @@ test("remove a block tag and log untagged time on mobile", async ({ page }) => {
   await expect(page.locator("#edit-startDate")).toHaveText("Oct 26, 2026");
 });
 
-test("review focus shares and manage saved tags on desktop and mobile", async ({ page }) => {
+test("review focus shares and manage saved tags on desktop and tablet", async ({ page }) => {
   await seed(page, "history");
   await page.goto("/");
   const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: "Where the time went" }) });
@@ -224,9 +224,9 @@ test("review focus shares and manage saved tags on desktop and mobile", async ({
   await goal.press("Enter");
   await expect(goal).toHaveValue("1h 30m");
   await dialog.getByRole("button", { name: "Close" }).click();
-  await page.setViewportSize({ width: 375, height: 812 });
+  // The dashboard's narrowest home: phones open on the timer instead.
+  await page.setViewportSize({ width: 768, height: 1024 });
   await panel.getByRole("button", { name: "Manage tags" }).click();
-  await expect(dialog).toHaveAttribute("data-slot", "drawer-content");
   await expect(goal).toHaveValue("1h 30m");
   await dialog.getByLabel("Remove Study").click();
   await dialog.getByRole("button", { name: "Remove tag" }).click();
@@ -270,7 +270,7 @@ test("daily focus and weekly review keep independent time windows", async ({ pag
   await expect(weekly.getByText("30m", { exact: true })).toBeVisible();
   await weekly.getByRole("button", { name: "Completed tasks" }).click();
   await expect(weekly.getByText("Publish notes")).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.setViewportSize({ width: 768, height: 1024 });
   for (const panel of [daily, tags, weekly]) {
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   }
@@ -297,7 +297,7 @@ test("Consistency selects a day, navigates years and opens the local Calendar da
   await panel.getByLabel("Previous year").click();
   await expect(panel.getByText("Longest streak")).toBeVisible();
   await expect(panel.getByText(/No focus recorded in 2025/)).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.setViewportSize({ width: 768, height: 1024 });
   await panel.getByLabel("Next year").click();
   await expect(panel.getByLabel("Next year")).toBeDisabled();
   await expect(day("2026-12-12")).toBeInViewport();

@@ -15,7 +15,7 @@
  *
  * Dependencies:
  * - Recharts for chart visualization
- * - Day.js for date manipulation and formatting
+ * - date-fns for date manipulation and formatting
  * - Custom UI components for dialogs and controls
  *
  * @fileoverview Focus session data visualization and analytics component
@@ -24,7 +24,7 @@
  * @updated v0.26.1-beta - Select tags in the table to show only their data.
  */
 
-import React, { type JSX, type ReactElement, useState } from "react";
+import React, { type JSX, useEffect, useState } from "react";
 import {
   BarChart,
   Bar,
@@ -38,21 +38,18 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from "recharts";
-import dayjs from "dayjs";
-import isoWeek from "dayjs/plugin/isoWeek";
+import { format, isValid, parse, subDays, subMonths, subYears } from "date-fns";
 import { FocusSession, useFocus } from "@/hooks/useFocus";
 import { cn, formatTime, getTagColor } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FaChartBar, FaChartPie } from "react-icons/fa6";
-import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
+import LoadError from "@/components/LoadError";
+import { Skeleton } from "@/components/ui/skeleton";
 import { FaArrowLeft, FaArrowRight } from "react-icons/fa";
 import { useTag } from "@/hooks/useTag";
 import { useTheme } from "next-themes";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-
-// Extend dayjs with ISO week plugin for week-based calculations
-dayjs.extend(isoWeek);
 
 /**
  * Interface for processed chart data
@@ -67,6 +64,20 @@ interface ProcessedData {
   [key: string]: number | string;
 }
 
+type TimeUnit = "day" | "month" | "year";
+
+/** How a date is written as a chart bucket, per unit. */
+const BUCKET_FORMAT: Record<TimeUnit, string> = {
+  day: "yyyy-MM-dd",
+  month: "yyyy-MM",
+  year: "yyyy",
+};
+const SUBTRACT: Record<TimeUnit, (date: Date, amount: number) => Date> = {
+  day: subDays,
+  month: subMonths,
+  year: subYears,
+};
+
 /**
  * Generates an array of date strings for the last N time units
  *
@@ -75,7 +86,7 @@ interface ProcessedData {
  * date ranges for chart data processing.
  *
  * @param {number} n - Number of time units to generate
- * @param {"day" | "week" | "month"} unit - Time unit type
+ * @param {TimeUnit} unit - Time unit type
  * @param {number} offset - Number of periods to offset from current date
  * @returns {string[]} Array of formatted date strings
  *
@@ -84,29 +95,16 @@ interface ProcessedData {
  * // Generate last 7 days starting from today
  * const dates = generateLastNUnits(7, "day", 0);
  * // Returns: ["2024-01-08", "2024-01-09", ..., "2024-01-14"]
- *
- * // Generate 4 weeks starting from 2 weeks ago
- * const weeks = generateLastNUnits(4, "week", 2);
- * // Returns: ["2024-W01", "2024-W02", "2024-W03", "2024-W04"]
  * ```
  */
 const generateLastNUnits = (
   n: number,
-  unit: "day" | "week" | "month" | "year",
+  unit: TimeUnit,
   offset: number
 ): string[] => {
+  const now = new Date();
   return Array.from({ length: n }, (_, i) =>
-    dayjs()
-      .subtract(i + offset, unit)
-      .format(
-        unit === "week"
-          ? "YYYY-[W]WW"
-          : unit === "month"
-          ? "YYYY-MM"
-          : unit === "year"
-          ? "YYYY"
-          : "YYYY-MM-DD"
-      )
+    format(SUBTRACT[unit](now, i + offset), BUCKET_FORMAT[unit])
   ).reverse();
 };
 
@@ -120,7 +118,7 @@ const generateLastNUnits = (
  *
  * @param {FocusSession[]} data - Array of focus sessions to process
  * @param {string[]} dateRange - Array of date strings defining the chart range
- * @param {"day" | "week" | "month" | "year"} unit - Time unit for date grouping
+ * @param {TimeUnit} unit - Time unit for date grouping
  * @returns {ProcessedData[]} Array of processed data objects for chart rendering
  *
  * @example
@@ -140,7 +138,7 @@ const generateLastNUnits = (
 const processData = (
   data: FocusSession[],
   dateRange: string[],
-  unit: "day" | "week" | "month" | "year"
+  unit: TimeUnit
 ): ProcessedData[] => {
   const groupedData: { [date: string]: ProcessedData } = {};
 
@@ -151,14 +149,8 @@ const processData = (
 
   // Process each focus session
   data.forEach(({ tag, startTime, endTime }) => {
-    const date =
-      unit === "week"
-        ? dayjs(startTime).format("YYYY-[W]WW")
-        : unit === "month"
-        ? dayjs(startTime).format("YYYY-MM")
-        : unit === "year"
-        ? dayjs(startTime).format("YYYY")
-        : dayjs(startTime).format("YYYY-MM-DD");
+    if (!isValid(startTime)) return;
+    const date = format(startTime, BUCKET_FORMAT[unit]);
 
     if (!groupedData[date]) return;
 
@@ -197,9 +189,9 @@ const processData = (
  * ```
  */
 const generateYearlyMonths = (offset: number): string[] => {
-  const targetYear = dayjs().year() - offset;
+  const targetYear = new Date().getFullYear() - offset;
   return Array.from({ length: 12 }, (_, i) =>
-    dayjs().year(targetYear).month(i).format("YYYY-MM")
+    format(new Date(targetYear, i, 1), "yyyy-MM")
   );
 };
 
@@ -211,7 +203,7 @@ const generateYearlyMonths = (offset: number): string[] => {
  * and viewing detailed focus time breakdowns. Includes both visual chart and
  * tabular data representations.
  *
- * The component manages its own state for view type (day/week/month) and time offset
+ * The component manages its own state for view type (day/month/year) and time offset
  * for historical navigation. It automatically processes focus session data and
  * applies appropriate color coding based on saved tag preferences.
  *
@@ -228,8 +220,10 @@ const generateYearlyMonths = (offset: number): string[] => {
  * @see {@link FocusSession} for raw session data structure
  */
 const Graph: React.FC = (): JSX.Element => {
-  const { focusSessions } = useFocus();
-  const { savedTags } = useTag();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loading = useFocus((s) => s.loadingFocusSessions);
+  const loadError = useFocus((s) => s.loadError);
+  const savedTags = useTag((s) => s.savedTags);
   const { resolvedTheme } = useTheme();
   const [offset, setOffset] = useState(0);
   const [productiveDaysOnly, setProductiveDaysOnly] = useState(false);
@@ -237,8 +231,12 @@ const Graph: React.FC = (): JSX.Element => {
   // Tags picked in the table. Empty means every tag is shown.
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [view, setView] = useState<
-    "day" | "week" | "month" | "30days" | "yearly" | "12months" | "3years"
+    "day" | "month" | "30days" | "yearly" | "12months" | "3years"
   >("day");
+
+  useEffect(() => {
+    void useFocus.getState().ensureLoaded();
+  }, []);
 
   // Determine number of units to show and unit type for generateLastNUnits
   const unitToShow =
@@ -246,8 +244,6 @@ const Graph: React.FC = (): JSX.Element => {
       ? 7
       : view === "30days"
       ? 30
-      : view === "week"
-      ? 4
       : view === "yearly"
       ? 12
       : view === "12months"
@@ -322,18 +318,10 @@ const Graph: React.FC = (): JSX.Element => {
   const productiveDaysSet = new Set<string>();
   focusSessions.forEach(({ tag, startTime }) => {
     if (filtering && !activeSelection.includes(tag)) return;
-    const sessionDate = dayjs(startTime);
-    const key =
-      unitForGenerate === "week"
-        ? sessionDate.format("YYYY-[W]WW")
-        : unitForGenerate === "month"
-        ? sessionDate.format("YYYY-MM")
-        : unitForGenerate === "year"
-        ? sessionDate.format("YYYY")
-        : sessionDate.format("YYYY-MM-DD");
+    if (!isValid(startTime)) return;
 
-    if (dateRange.includes(key)) {
-      productiveDaysSet.add(sessionDate.format("YYYY-MM-DD"));
+    if (dateRange.includes(format(startTime, BUCKET_FORMAT[unitForGenerate]))) {
+      productiveDaysSet.add(format(startTime, "yyyy-MM-dd"));
     }
   });
   const productiveDaysCount = productiveDaysSet.size;
@@ -342,8 +330,6 @@ const Graph: React.FC = (): JSX.Element => {
     ? 7
     : view === "30days"
     ? 30
-    : view === "week"
-    ? 28
     : view === "month"
     ? 180
     : view === "yearly" || view === "12months"
@@ -355,6 +341,13 @@ const Graph: React.FC = (): JSX.Element => {
   const averageDivisor = productiveDaysOnly 
     ? (productiveDaysCount || 1) // Prevent division by zero
     : totalDays;
+
+  if (loading) {
+    return <Skeleton aria-label="Loading focus history" className="h-[40rem] w-full rounded-xl animate-none motion-safe:animate-pulse" />;
+  }
+  if (loadError && focusSessions.length === 0) {
+    return <LoadError what="your focus history" retry={useFocus.getState().loadFocusSessions} />;
+  }
 
   return (
     <div>
@@ -426,12 +419,13 @@ const Graph: React.FC = (): JSX.Element => {
               dataKey="date"
               stroke={resolvedTheme === "dark" ? "#9ca3af" : "#8884d8"}
               tickFormatter={(date) => {
-                if (view === "week") return dayjs(date).format("[W]WW, YYYY");
-                if (view === "month" || view === "12months")
-                  return dayjs(date).format("MMM YYYY");
-                if (view === "yearly") return dayjs(date).format("MMM");
                 if (view === "3years") return date;
-                return dayjs(date).format("DD MMM");
+                const bucket = parse(date, BUCKET_FORMAT[unitForGenerate], new Date());
+                if (!isValid(bucket)) return date;
+                if (view === "month" || view === "12months")
+                  return format(bucket, "MMM yyyy");
+                if (view === "yearly") return format(bucket, "MMM");
+                return format(bucket, "dd MMM");
               }}
             />
             <YAxis
@@ -696,45 +690,4 @@ const Graph: React.FC = (): JSX.Element => {
   );
 };
 
-/**
- * Graph Dialog Wrapper Component
- *
- * Provides a modal dialog interface for displaying the graph component.
- * Acts as a trigger button that opens a full-screen dialog containing
- * the interactive graph and data visualization.
- *
- * The dialog includes a scrollable content area to accommodate the full
- * graph interface including charts, controls, and data tables.
- *
- * @component
- * @returns {JSX.Element} Dialog trigger button and modal containing the graph
- *
- * @example
- * ```tsx
- * // Used in focus session lists or dashboards
- * <GraphDialog trigger={<Button>Details</Button>} />
- * ```
- *
- * @see {@link Graph} for the main graph component
- */
-export default function GraphDialog({
-  trigger,
-}: {
-  trigger: ReactElement;
-}): JSX.Element {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <ResponsiveDialog
-      open={open}
-      onOpenChange={setOpen}
-      trigger={trigger}
-      title="Focus history"
-      description="See a summary of your focus time across days, weeks, and months."
-      contentClassName="max-h-[94dvh]"
-      dialogContentClassName="max-h-[85vh] overflow-auto no-scroll-wheel"
-    >
-      <Graph />
-    </ResponsiveDialog>
-  );
-}
+export default Graph;

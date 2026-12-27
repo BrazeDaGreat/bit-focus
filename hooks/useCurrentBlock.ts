@@ -70,7 +70,7 @@ export function useNow(ms = 30_000) {
 
 /** Display name for an occurrence: its task's title, its own title, or its tag. */
 export function useOccurrenceTitle() {
-  const { tasks } = useTasks();
+  const tasks = useTasks((s) => s.tasks);
   return (occ: TimeblockOccurrence) =>
     tasks.find((t) => t.uid === occ.block.taskUid)?.title || occ.block.title || occ.block.tag || "Time block";
 }
@@ -80,9 +80,10 @@ export function useOccurrenceTitle() {
  * `tickMs` sets how often progress and labels refresh.
  */
 export function useCurrentBlock(tickMs = 30_000) {
-  const { timeblocks, loadingTimeblocks, loadTimeblocks } = useTimeblocks();
-  const { tasks, loadTasks } = useTasks();
-  const { projects, loadProjects } = useProjects();
+  const timeblocks = useTimeblocks((s) => s.timeblocks);
+  const loadingTimeblocks = useTimeblocks((s) => s.loadingTimeblocks);
+  const tasks = useTasks((s) => s.tasks);
+  const projects = useProjects((s) => s.projects);
   const { state, startBlock } = usePomoStatus();
   const active = useActiveBlock((s) => s.active);
   const setActive = useActiveBlock((s) => s.setActive);
@@ -90,11 +91,9 @@ export function useCurrentBlock(tickMs = 30_000) {
   const now = useNow(tickMs);
 
   useEffect(() => {
-    if (loadingTimeblocks && !useTimeblocks.getState().timeblocks.length) void loadTimeblocks();
-    if (!useTasks.getState().tasks.length) void loadTasks();
-    if (!useProjects.getState().projects.length) void loadProjects();
-    // Load once per mount; the stores dedupe their own state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void useTimeblocks.getState().ensureLoaded();
+    void useTasks.getState().ensureLoaded();
+    void useProjects.getState().ensureLoaded();
   }, []);
 
   const plan = useMemo(() => blocksAround(timeblocks, now), [timeblocks, now]);

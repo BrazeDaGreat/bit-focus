@@ -20,11 +20,9 @@ import { RewardShop } from "@/components/rewards/shop/RewardShop";
 import { RewardsReview } from "@/components/rewards/review/RewardsReview";
 
 export default function RewardsPage(): JSX.Element {
-  const loadRewards = useRewards((s) => s.loadRewards);
-
   useEffect(() => {
-    void loadRewards();
-  }, [loadRewards]);
+    void useRewards.getState().ensureLoaded();
+  }, []);
 
   return (
     <div className="mx-auto w-full max-w-screen-xl flex-1 px-4 py-6 sm:px-6 sm:py-8">

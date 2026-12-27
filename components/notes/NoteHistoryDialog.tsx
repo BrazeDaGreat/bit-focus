@@ -18,6 +18,7 @@ import { format, isToday, isYesterday } from "date-fns";
 import { ArrowLeft, History, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import db from "@/lib/db";
+import LoadError from "@/components/LoadError";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNotes } from "@/hooks/useNotes";
@@ -112,6 +113,8 @@ export function NoteHistoryDialog({
   // Phones show the list or the preview, not both.
   const [showPreview, setShowPreview] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const uid = note.uid ?? "";
 
   useEffect(() => {
@@ -120,12 +123,13 @@ export function NoteHistoryDialog({
       await flush?.().catch(() => {});
       const rows = uid ? await listVersions(uid) : [];
       if (!active) return;
+      setFailed(false);
       setVersions(rows);
       setSelectedId((current) => current ?? rows[0]?.id ?? null);
     };
-    void load().catch(() => { if (active) setVersions([]); });
+    void load().catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [uid, flush]);
+  }, [uid, flush, attempt]);
 
   const currentWords = useMemo(() => words(note.content ?? ""), [note.content]);
   const counted = useMemo(
@@ -204,7 +208,9 @@ export function NoteHistoryDialog({
       description="Earlier versions kept on this device. Restoring one keeps the current page here too."
       dialogContentClassName="sm:max-w-4xl"
     >
-      {versions === null ? (
+      {failed ? (
+        <LoadError what="this page's history" retry={async () => setAttempt((current) => current + 1)} />
+      ) : versions === null ? (
         <div className="h-64 rounded-xl bg-muted/40 motion-safe:animate-pulse" aria-label="Loading page history" />
       ) : versions.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl bg-muted/40 px-4 py-10 text-center">

@@ -4,6 +4,8 @@ import { useRef } from "react";
 import { FileText, File, Paperclip, X, Music, Video, Archive } from "lucide-react";
 import { toast } from "sonner";
 import type { TaskAttachmentsState } from "@/hooks/useAttachments";
+import LoadError from "@/components/LoadError";
+import { saveFailed } from "@/lib/save-error";
 
 function fileSize(size: number) {
   if (size < 1024) return `${size} B`;
@@ -18,10 +20,11 @@ export function TaskAttachments({ files, disabled = false, onAttach }: {
   const input = useRef<HTMLInputElement>(null);
   const attach = async (selected: File[]) => {
     try { if (onAttach) await onAttach(selected); else await files.add(selected); }
-    catch { toast.error("Could not attach files"); }
+    catch (error) { saveFailed("the attachment", error, () => void attach(selected)); }
   };
   return (
     <div className="space-y-2">
+      {files.failed && !files.attachments.length && <LoadError what="your attachments" retry={files.retry} />}
       <div className="grid grid-cols-2 gap-2">
         {files.attachments.map((attachment) => {
           const url = files.urlFor(attachment.uid);

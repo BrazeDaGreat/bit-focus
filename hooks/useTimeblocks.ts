@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { addDays, startOfDay } from "date-fns";
 import db from "@/lib/db";
 import type { TimeBlock, TimeblockTemplate, TimeblockTemplateBlock } from "@/lib/db";
+import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 import { expandTimeblocks, templateBlockTimes, type TimeblockOccurrence } from "@/lib/timeblocks";
 
 export type { TimeBlock, TimeblockTemplate, TimeblockTemplateBlock, TimeblockOccurrence };
@@ -15,9 +16,14 @@ export type TimeblockExtras = Partial<Omit<TimeBlock, "id" | "uid" | "tag" | "st
 interface TimeblocksState {
   timeblocks: TimeBlock[];
   templates: TimeblockTemplate[];
+  /** True until the first load settles. A later refresh never sets it again. */
   loadingTimeblocks: boolean;
+  /** Why the last load failed. Blocks already held stay in place. */
+  loadError: string | null;
   addTimeblock: (tag: string, startTime: Date, endTime: Date, title?: string, extras?: TimeblockExtras) => Promise<TimeBlock>;
   loadTimeblocks: () => Promise<void>;
+  /** Load when nothing is held yet, or the stored blocks changed. Use this on page visits. */
+  ensureLoaded: () => Promise<void>;
   removeTimeblock: (id: number) => Promise<void>;
   editTimeblock: (id: number, updates: Partial<TimeBlock>) => Promise<void>;
   /**
@@ -52,16 +58,28 @@ function detachedCopy(occ: TimeblockOccurrence): TimeBlock {
 const isSeries = (occ: TimeblockOccurrence) => !!occ.block.recurrence;
 
 export const useTimeblocks = create<TimeblocksState>((set, get) => {
+  const loader = createStoreLoader(
+    ["timeblocks", "timeblock_templates"],
+    () => Promise.all([db.timeblocks.toArray(), db.timeblockTemplates.toArray()]),
+    ([blocks, templates]) => set({
+      timeblocks: blocks.reverse(),
+      templates: templates.sort((a, b) => a.name.localeCompare(b.name)),
+      loadingTimeblocks: false,
+      loadError: null,
+    }),
+    (error) => {
+      console.error("Failed to load timeblocks:", error);
+      set({ loadingTimeblocks: false, loadError: loadErrorMessage(error) });
+    }
+  );
   /** Re-read both tables after a multi-row change, so the store matches the database. */
-  const reload = async () => {
-    const [blocks, templates] = await Promise.all([db.timeblocks.toArray(), db.timeblockTemplates.toArray()]);
-    set({ timeblocks: blocks.reverse(), templates: templates.sort((a, b) => a.name.localeCompare(b.name)) });
-  };
+  const reload = loader.load;
 
   return {
     timeblocks: [],
     templates: [],
     loadingTimeblocks: true,
+    loadError: null,
 
     addTimeblock: async (tag, startTime, endTime, title, extras = {}) => {
       const row: TimeBlock = { ...extras, uid: mintUid(), tag, startTime, endTime, title };
@@ -71,16 +89,9 @@ export const useTimeblocks = create<TimeblocksState>((set, get) => {
       return block;
     },
 
-    loadTimeblocks: async () => {
-      set({ loadingTimeblocks: true });
-      try {
-        await reload();
-      } catch (err) {
-        console.error("Failed to load timeblocks:", err);
-      } finally {
-        set({ loadingTimeblocks: false });
-      }
-    },
+    loadTimeblocks: () => loader.load(),
+
+    ensureLoaded: () => loader.ensure(),
 
     removeTimeblock: async (id) => {
       await db.timeblocks.delete(id);

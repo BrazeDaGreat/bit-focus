@@ -68,7 +68,8 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
           try { if (localStorage.getItem(draftKey) === content) localStorage.removeItem(draftKey); } catch { /* Private mode. */ }
           continue;
         }
-        reportStatus("saving");
+        // A failed save stays on screen until one succeeds.
+        if (status.current !== "error") reportStatus("saving");
         try {
           if (currentNote.current.id == null) throw new Error("Page is not stored yet");
           await useNotes.getState().saveContent(currentNote.current.id, content);
@@ -123,7 +124,8 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
     },
     onCreate: ({ editor: e }) => { reportStatus("saved"); reportStats(e); },
     onUpdate: ({ editor: e }) => {
-      pending.current = JSON.stringify(e.getJSON()); reportStatus("saving");
+      pending.current = JSON.stringify(e.getJSON());
+      if (status.current !== "error") reportStatus("saving");
       try { localStorage.setItem(draftKey, pending.current); } catch { /* Autosave still works when storage is full. */ }
       if (!statsTimer.current) statsTimer.current = setTimeout(() => {
         statsTimer.current = null; if (!e.isDestroyed) reportStats(e);

@@ -7,11 +7,13 @@
  */
 
 import { useState, useMemo, type JSX } from "react";
-import dayjs from "dayjs";
+import { isAfter, isToday, isYesterday, subDays } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ChatListSkeleton } from "@/components/ai/ChatStates";
+import LoadError from "@/components/LoadError";
+import { useAIChat } from "@/hooks/useAIChat";
 import { Plus, Trash2, Settings, Download, Pin, PinOff, Pencil, Search, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { searchChat, parseMessages as parseStoredMessages } from "@/lib/ai-conversations";
@@ -30,6 +32,7 @@ export function History({
   onTogglePin,
   onRename,
   onOpenSettings,
+  failed,
 }: {
   chats: AIChat[];
   loading: boolean;
@@ -40,6 +43,8 @@ export function History({
   onTogglePin: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onOpenSettings: () => void;
+  /** The chat list could not be read and nothing is held. */
+  failed: boolean;
 }): JSX.Element {
   const [query, setQuery] = useState("");
 
@@ -53,11 +58,11 @@ export function History({
     const rest = matching.filter((c) => !c.pinned);
 
     const bucket = (chat: AIChat) => {
-      const at = dayjs(chat.updatedAt);
-      if (at.isSame(dayjs(), "day")) return "Today";
-      if (at.isSame(dayjs().subtract(1, "day"), "day")) return "Yesterday";
-      if (at.isAfter(dayjs().subtract(7, "day"))) return "This week";
-      if (at.isAfter(dayjs().subtract(30, "day"))) return "This month";
+      const at = chat.updatedAt;
+      if (isToday(at)) return "Today";
+      if (isYesterday(at)) return "Yesterday";
+      if (isAfter(at, subDays(new Date(), 7))) return "This week";
+      if (isAfter(at, subDays(new Date(), 30))) return "This month";
       return "Older";
     };
 
@@ -96,11 +101,9 @@ export function History({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {loading ? (
-          <div className="flex flex-col gap-1.5 px-1">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-9 w-full rounded-lg" />
-            ))}
-          </div>
+          <ChatListSkeleton />
+        ) : failed ? (
+          <LoadError what="your chats" retry={() => useAIChat.getState().loadChats()} />
         ) : groups.length === 0 ? (
           <p className="px-2 py-6 text-center text-xs text-muted-foreground">
             {query ? "No chats match that." : "No conversations yet."}

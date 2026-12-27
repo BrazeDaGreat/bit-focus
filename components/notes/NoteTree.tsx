@@ -47,6 +47,7 @@ import {
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { ProjectIconPicker } from "@/components/tasks/ProjectIconPicker";
 import { useNotes } from "@/hooks/useNotes";
+import { saveFailed } from "@/lib/save-error";
 import {
   ancestorsOf,
   buildTree,
@@ -250,6 +251,13 @@ export function NoteTree({
       );
     }
   };
+
+  // The rename box is gone by now, so Retry is what keeps the typed title.
+  const renamePage = (id: number, title: string) =>
+    void useNotes
+      .getState()
+      .updateNote(id, { title })
+      .catch((error) => saveFailed("the page title", error, () => renamePage(id, title)));
 
   const addChild = (row: FlatRow, kind?: NotePageKind) => {
     updateExpanded((next) => next.add(row.id));
@@ -524,7 +532,7 @@ export function NoteTree({
             onDone={(title) => {
               setRenamingId(null);
               if (title !== undefined && title !== note.title)
-                void act(() => useNotes.getState().updateNote(id, { title }));
+                renamePage(id, title);
               requestAnimationFrame(() => focusRow(id));
             }}
           />

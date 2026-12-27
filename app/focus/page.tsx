@@ -16,6 +16,8 @@
  *
  * Session history and manual entry open from the timer stage.
  * While focus is on the clock, a second tag can be added there to multitask.
+ *
+ * Phones get their own timer instead: components/mobile/MobileTimer.
  */
 
 import { Button } from "@/components/ui/button";
@@ -30,12 +32,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
-import { displaySeconds, usePomo } from "@/hooks/PomoContext";
+import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
 import { describeRing, humanMinutes, type RingState } from "@/lib/timerRing";
 import { FocusSession, useFocus } from "@/hooks/useFocus";
 import { deleteSessionsWithUndo } from "@/lib/focusUndo";
 import { useTag } from "@/hooks/useTag";
 import { useCurrentBlock } from "@/hooks/useCurrentBlock";
+import { useTimeblocks } from "@/hooks/useTimeblocks";
 import {
   GOAL_MAX_MINUTES,
   GOAL_MIN_MINUTES,
@@ -61,26 +64,50 @@ import { IoIosTimer } from "react-icons/io";
 import { GiTomato } from "react-icons/gi";
 import { TbDeviceMobileRotated, TbPictureInPicture } from "react-icons/tb";
 import TagBadge from "@/components/TagBadge";
+import LoadError from "@/components/LoadError";
 import { EditFocusSession } from "./EditFocusSection";
-import GraphDialog from "./Graph";
 import MultitaskRow from "./Multitask";
-import ManualSessionDialog from "./ManualSession";
-import PomodoroSettings from "@/components/PomodoroSettings";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
 import { toast } from "sonner";
-import YouTubePlayer from "@/components/YouTubePlayer";
-import LandscapeTimer from "@/components/LandscapeTimer";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import MobileTimer from "@/components/mobile/MobileTimer";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   type JSX,
   type ReactNode,
-  memo,
+  Suspense,
+  lazy,
   useEffect,
   useState,
   useMemo,
 } from "react";
-import dayjs from "dayjs";
+import { format, isToday, isValid, isYesterday } from "date-fns";
+
+// Everything behind a click stays out of the first load.
+const loadGraph = () => import("./Graph");
+const Graph = dynamic(loadGraph, {
+  ssr: false,
+  loading: () => <Skeleton aria-label="Loading focus history" className="h-[40rem] w-full rounded-xl animate-none motion-safe:animate-pulse" />,
+});
+const loadManualSession = () => import("./ManualSession");
+const ManualSessionDialog = lazy(loadManualSession);
+const loadPomodoroSettings = () => import("@/components/PomodoroSettings");
+const PomodoroSettings = dynamic(loadPomodoroSettings, {
+  ssr: false,
+  loading: () => <Skeleton aria-label="Loading Pomodoro settings" className="h-96 w-full rounded-xl animate-none motion-safe:animate-pulse" />,
+});
+const loadYouTubePlayer = () => import("@/components/YouTubePlayer");
+const YouTubePlayer = dynamic(loadYouTubePlayer, {
+  ssr: false,
+  loading: () => <Skeleton aria-label="Loading music" className="h-14 w-full rounded-2xl animate-none motion-safe:animate-pulse" />,
+});
+const loadLandscapeTimer = () => import("@/components/LandscapeTimer");
+const LandscapeTimer = dynamic(loadLandscapeTimer, {
+  ssr: false,
+  loading: () => <div className="fixed inset-0 z-[100] bg-black" role="status" aria-label="Opening landscape timer" />,
+});
 
 /** How many sessions the page keeps on screen before sending you to the table. */
 const RECENT_SESSION_COUNT = 5;
@@ -90,16 +117,18 @@ const SESSION_ACTION_BUTTON =
 // ── Focus Page ─────────────────────────────────────────────────────────────────
 
 export default function Focus(): JSX.Element {
-  const { state, start, pause, reset, setMode, extend } = usePomo();
-  const { focusSessions, loadFocusSessions } = useFocus();
-  const { goalMinutes } = useFocusGoal();
+  return useIsPhone() ? <MobileTimer /> : <FocusStage />;
+}
+
+function FocusStage(): JSX.Element {
+  const { state, start, pause, reset, setMode, extend } = usePomoStatus();
   const [showSettings, setShowSettings] = useState(false);
   const [showYouTube, setShowYouTube] = useState(false);
   const [showLandscape, setShowLandscape] = useState(false);
 
   useEffect(() => {
-    loadFocusSessions();
-  }, [loadFocusSessions]);
+    void useFocus.getState().ensureLoaded();
+  }, []);
 
   const openPip = () => {
     if (!pipSupported()) {
@@ -109,25 +138,21 @@ export default function Focus(): JSX.Element {
     void usePipWindow.getState().open();
   };
 
-  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
+  // A timer started under a second ago has nothing elapsed yet, but can be reset.
+  const hasElapsed = state.isRunning || state.hasElapsed;
   const isBreak = state.mode === "pomodoro" && state.phase === "break";
   const canReset = hasElapsed || isBreak;
-  const ring = describeRing(state, goalMinutes, hasElapsed);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-4">
           {state.task && <div className="max-w-sm rounded-xl bg-primary/12 px-4 py-2 text-center text-sm"><p className="text-[11px] text-muted-foreground">Current task</p><p className="mt-1 font-medium">{state.task.title}</p><p className="mt-1 text-xs text-muted-foreground">Saved under #{state.task.tag}</p></div>}
-          <TimerRing
-            seconds={displaySeconds(state)}
-            ring={ring}
-            isRunning={state.isRunning}
-          />
-          <div className="flex h-16 w-full max-w-md shrink-0 items-center justify-center">
+          <TimerRing />
+          <div className="flex min-h-16 w-full max-w-md shrink-0 items-center justify-center">
             <FocusBlockRow />
           </div>
-          <FocusSessionActions sessions={focusSessions} />
+          <FocusSessionActions />
           <MultitaskRow />
           {showYouTube && (
             <div className="w-full max-w-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200">
@@ -161,6 +186,7 @@ export default function Focus(): JSX.Element {
             {state.mode === "pomodoro" && (
               <DockButton
                 onClick={() => setShowSettings(true)}
+                onPreload={loadPomodoroSettings}
                 title="Edit Pomodoro timers"
                 icon={<FaGear className="size-3.5" />}
                 className={cn(DOCK_SLOT_BUTTON, DOCK_BUTTON_ENTER)}
@@ -220,6 +246,7 @@ export default function Focus(): JSX.Element {
             <DockButton
               active={showYouTube}
               onClick={() => setShowYouTube((v) => !v)}
+              onPreload={loadYouTubePlayer}
               title={showYouTube ? "Hide music" : "Show music"}
               className="col-start-2"
               icon={
@@ -231,6 +258,7 @@ export default function Focus(): JSX.Element {
 
             <DockButton
               onClick={() => setShowLandscape(true)}
+              onPreload={loadLandscapeTimer}
               title="Open landscape timer"
               icon={<TbDeviceMobileRotated className="size-4" />}
               className="md:hidden md:[@media(pointer:coarse)]:flex"
@@ -272,6 +300,11 @@ export default function Focus(): JSX.Element {
 function FocusBlockRow() {
   const { current, freeUntil, loading, titleOf, startOccurrence, isRunningOn } = useCurrentBlock(15_000);
   const savedTags = useTag((s) => s.savedTags);
+  const loadFailed = useTimeblocks((s) => s.loadError !== null && s.timeblocks.length === 0);
+
+  if (loadFailed) {
+    return <LoadError what="your time blocks" retry={useTimeblocks.getState().loadTimeblocks} className="w-full max-w-md" />;
+  }
 
   if (loading) {
     return <Skeleton aria-label="Loading current time block" className="h-12 w-full max-w-md rounded-xl animate-none motion-safe:animate-pulse" />;
@@ -280,7 +313,7 @@ function FocusBlockRow() {
   if (!current) {
     return (
       <p className="rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        {freeUntil ? <>Free until <span className="font-mono tabular-nums">{dayjs(freeUntil).format("h:mm A")}</span></> : "Nothing else planned today"}
+        {freeUntil ? <>Free until <span className="font-mono tabular-nums">{format(freeUntil, "h:mm a")}</span></> : "Nothing else planned today"}
       </p>
     );
   }
@@ -295,7 +328,7 @@ function FocusBlockRow() {
         <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getTagColor(savedTags, current.block.tag)[0] }} />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium" title={titleOf(current)}>{titleOf(current)}</p>
-          <p className="text-xs text-muted-foreground">until <span className="font-mono tabular-nums">{dayjs(current.end).format("h:mm A")}</span></p>
+          <p className="text-xs text-muted-foreground">until <span className="font-mono tabular-nums">{format(current.end, "h:mm a")}</span></p>
         </div>
       </div>
       {!running && (
@@ -309,15 +342,13 @@ function FocusBlockRow() {
 
 // ── Timer ring ────────────────────────────────────────────────────────────────
 
-function TimerRing({
-  seconds,
-  ring,
-  isRunning,
-}: {
-  seconds: number;
-  ring: RingState;
-  isRunning: boolean;
-}): JSX.Element {
+/** The only part of the page that follows the clock. */
+function TimerRing(): JSX.Element {
+  const { state } = usePomo();
+  const goalMinutes = useFocusGoal((s) => s.goalMinutes);
+  const seconds = displaySeconds(state);
+  const isRunning = state.isRunning;
+  const ring = describeRing(state, goalMinutes, state.startTime !== null || state.elapsedSeconds > 0);
   const size = 300;
   const stroke = 12;
   const radius = (size - stroke) / 2;
@@ -464,6 +495,7 @@ function DockButton({
   active = false,
   primary = false,
   onClick,
+  onPreload,
   title,
   icon,
   className,
@@ -472,6 +504,8 @@ function DockButton({
   active?: boolean;
   primary?: boolean;
   onClick: () => void;
+  /** Fetches what the button opens, ahead of the click. */
+  onPreload?: () => Promise<unknown>;
   title?: string;
   icon: JSX.Element;
   className?: string;
@@ -482,6 +516,8 @@ function DockButton({
   return (
     <button
       onClick={onClick}
+      onPointerEnter={onPreload && (() => void onPreload())}
+      onFocus={onPreload && (() => void onPreload())}
       title={label}
       aria-label={label}
       aria-pressed={active || undefined}
@@ -505,8 +541,11 @@ function DockButton({
 // ── Tag selector ──────────────────────────────────────────────────────────────
 
 function TagSelectorPill(): JSX.Element {
-  const { tag: globalTag, setTag, removeTag, savedTags } = useTag();
-  const { state } = usePomo();
+  const globalTag = useTag((s) => s.tag);
+  const setTag = useTag((s) => s.setTag);
+  const removeTag = useTag((s) => s.removeTag);
+  const savedTags = useTag((s) => s.savedTags);
+  const { state } = usePomoStatus();
   const tag = state.task?.tag || globalTag;
   const [open, setOpen] = useState(false);
   const [tempTag, setTempTag] = useState("");
@@ -643,7 +682,9 @@ function TagSelectorPill(): JSX.Element {
 // ── Goal picker ───────────────────────────────────────────────────────────────
 
 function GoalPill(): JSX.Element {
-  const { goalMinutes, setGoal, clearGoal } = useFocusGoal();
+  const goalMinutes = useFocusGoal((s) => s.goalMinutes);
+  const setGoal = useFocusGoal((s) => s.setGoal);
+  const clearGoal = useFocusGoal((s) => s.clearGoal);
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState("");
   const isMobile = useIsMobile();
@@ -761,11 +802,7 @@ function GoalPill(): JSX.Element {
 
 // ── Session actions ───────────────────────────────────────────────────────────
 
-const FocusSessionActions = memo(function FocusSessionActions({
-  sessions,
-}: {
-  sessions: FocusSession[];
-}) {
+function FocusSessionActions() {
   return (
     <div
       role="group"
@@ -783,30 +820,63 @@ const FocusSessionActions = memo(function FocusSessionActions({
           </Button>
         }
       >
-        <RecentSessions sessions={sessions} />
+        <RecentSessions />
       </ResponsiveDialog>
-      <GraphDialog
+      <ResponsiveDialog
+        title="Focus history"
+        description="See a summary of your focus time across days, weeks, and months."
+        contentClassName="max-h-[94dvh]"
+        dialogContentClassName="max-h-[85vh] overflow-auto no-scroll-wheel"
         trigger={
-          <Button variant="ghost" size="sm" className={SESSION_ACTION_BUTTON}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={SESSION_ACTION_BUTTON}
+            onPointerEnter={() => void loadGraph()}
+            onFocus={() => void loadGraph()}
+          >
             <FaChartBar className="size-3.5" aria-hidden="true" />
             Details
           </Button>
         }
-      />
-      <ManualSessionDialog
-        trigger={
-          <Button variant="ghost" size="sm" className={SESSION_ACTION_BUTTON}>
-            <FaPlus className="size-3.5" aria-hidden="true" />
-            Add manual
-          </Button>
-        }
-      />
+      >
+        <Graph />
+      </ResponsiveDialog>
+      <AddManualAction />
     </div>
   );
-});
+}
 
-function RecentSessions({ sessions }: { sessions: FocusSession[] }): JSX.Element {
+/** The dialog's code loads on first use; once opened it stays mounted. */
+function AddManualAction() {
+  const [opened, setOpened] = useState(false);
+  const button = (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={SESSION_ACTION_BUTTON}
+      onClick={() => setOpened(true)}
+      onPointerEnter={() => void loadManualSession()}
+      onFocus={() => void loadManualSession()}
+    >
+      <FaPlus className="size-3.5" aria-hidden="true" />
+      Add manual
+    </Button>
+  );
+
+  if (!opened) return button;
+  return (
+    <Suspense fallback={button}>
+      <ManualSessionDialog trigger={button} defaultOpen />
+    </Suspense>
+  );
+}
+
+function RecentSessions(): JSX.Element {
   const router = useRouter();
+  const sessions = useFocus((s) => s.focusSessions);
+  const loading = useFocus((s) => s.loadingFocusSessions);
+  const loadError = useFocus((s) => s.loadError);
 
   const recent = useMemo(
     () =>
@@ -818,6 +888,13 @@ function RecentSessions({ sessions }: { sessions: FocusSession[] }): JSX.Element
         .slice(0, RECENT_SESSION_COUNT),
     [sessions]
   );
+
+  if (loading) {
+    return <Skeleton aria-label="Loading recent sessions" className="h-64 w-full rounded-2xl animate-none motion-safe:animate-pulse" />;
+  }
+  if (loadError && sessions.length === 0) {
+    return <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} />;
+  }
 
   return (
     <div className="rounded-2xl border bg-card p-5 shadow-xs">
@@ -866,20 +943,20 @@ function SessionRow({ session }: { session: FocusSession }): JSX.Element {
   const duration = calculateTime(session.startTime, session.endTime);
   const durationText = formatTimeNew(duration, "H:M:S", "text");
 
-  const startedAt = dayjs(session.startTime);
-  const isToday = startedAt.isSame(dayjs(), "day");
-  const isYesterday = startedAt.isSame(dayjs().subtract(1, "day"), "day");
-  const dayLabel = isToday
+  const startedAt = new Date(session.startTime);
+  const started = (pattern: string) =>
+    isValid(startedAt) ? format(startedAt, pattern) : "Invalid Date";
+  const dayLabel = isToday(startedAt)
     ? "Today"
-    : isYesterday
+    : isYesterday(startedAt)
     ? "Yesterday"
-    : startedAt.format("MMM D");
+    : started("MMM d");
 
   return (
     <div className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50">
       <div className="flex w-24 shrink-0 flex-col">
         <span className="font-mono text-sm tabular-nums">
-          {startedAt.format("h:mm A")}
+          {started("h:mm a")}
         </span>
         <span className="text-[11px] text-muted-foreground">{dayLabel}</span>
       </div>
@@ -904,7 +981,7 @@ function SessionRow({ session }: { session: FocusSession }): JSX.Element {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="rounded-xl">
           <DropdownMenuLabel className="font-mono text-xs text-muted-foreground">
-            {startedAt.format("MMM D, YYYY")}
+            {started("MMM d, yyyy")}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <EditFocusSession item={session} setIsDropdownOpen={setDropdownOpen} />

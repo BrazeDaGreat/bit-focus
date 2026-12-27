@@ -13,8 +13,6 @@
  * @since v0.23.0-beta
  */
 
-import SaveManager from "@/lib/SaveManager";
-
 const LAST_BACKUP_KEY = "bitfocus.lastAutoBackup";
 
 /** How often an automatic backup is due */
@@ -48,6 +46,7 @@ export async function runAutoBackupIfDue(): Promise<boolean> {
   const previous = localStorage.getItem(LAST_BACKUP_KEY);
   localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
   try {
+    const { default: SaveManager } = await import("@/lib/SaveManager");
     await SaveManager.exportData({ includeAttachments: false });
     return true;
   } catch (error) {

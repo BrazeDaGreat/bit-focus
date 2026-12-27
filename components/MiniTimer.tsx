@@ -29,6 +29,7 @@ import {
   displaySeconds,
   phaseLabel,
   usePomo,
+  usePomoStatus,
 } from "@/hooks/PomoContext";
 import { useTag } from "@/hooks/useTag";
 import { cn, formatClock } from "@/lib/utils";
@@ -53,24 +54,31 @@ import { IoIosTimer } from "react-icons/io";
 import { GiTomato } from "react-icons/gi";
 import { BlockTimerLine } from "@/components/now/BlockTimerLine";
 
+/** The only part of the mini timer that re-renders every second. */
+function Clock(): string {
+  const { state } = usePomo();
+  return formatClock(displaySeconds(state));
+}
+
 export default function MiniTimer({
   className,
 }: {
   className?: string;
 }): JSX.Element {
-  const { state, start, pause, reset, setMode } = usePomo();
-  const { tag, setTag, removeTag, savedTags } = useTag();
+  const { state, start, pause, reset, setMode } = usePomoStatus();
+  const tag = useTag((s) => s.tag);
+  const setTag = useTag((s) => s.setTag);
+  const removeTag = useTag((s) => s.removeTag);
+  const savedTags = useTag((s) => s.savedTags);
   const router = useRouter();
   const isMobile = useIsMobile();
 
   const [open, setOpen] = useState(false);
   const [customTag, setCustomTag] = useState("");
 
-  const { isRunning, elapsedSeconds, mode } = state;
-  const isPaused = !isRunning && elapsedSeconds > 0;
+  const { isRunning, mode } = state;
+  const isPaused = !isRunning && state.hasElapsed;
   const isActive = isRunning || isPaused;
-
-  const total = displaySeconds(state);
 
   const cycle = cyclePosition(state);
   const modeLabel =
@@ -264,7 +272,7 @@ export default function MiniTimer({
           aria-live="off"
           className="block min-w-[3.2rem] font-mono text-sm font-semibold leading-none tracking-tight tabular-nums"
         >
-          {formatClock(total)}
+          <Clock />
         </span>
         <BlockTimerLine className="mt-0.5 max-w-28 text-[10px] leading-none lg:max-w-40" />
       </div>

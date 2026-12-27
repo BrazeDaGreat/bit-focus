@@ -12,11 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** Uses the same rolling seven-day window as the existing Home review. */
 export function TaskWeeklyReview() {
   const [showCompleted, setShowCompleted] = useState(false);
-  const { tasks, loading } = useTasks();
-  const { focusSessions } = useFocus();
+  const tasks = useTasks((s) => s.tasks);
+  const loading = useTasks((s) => s.loading);
+  const failed = useTasks((s) => !!s.error && !s.tasks.length);
+  const focusSessions = useFocus((s) => s.focusSessions);
   const projectsEnabled = useConfig((s) => s.featureToggles.projects);
-  const { projects } = useProjects();
-  if (!projectsEnabled) return null;
+  const projects = useProjects((s) => s.projects);
+  // Home shows the failure once above; zeros here would read as a quiet week.
+  if (!projectsEnabled || failed) return null;
   if (loading) return <Skeleton className="h-24 w-full rounded-xl" />;
   const now = new Date();
   const start = new Date(now);

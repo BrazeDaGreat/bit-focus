@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Copy, FilePlus2, LayoutTemplate, MoreHorizontal, Pencil, Shapes, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useNotes } from "@/hooks/useNotes";
+import { saveFailed } from "@/lib/save-error";
 import { isTrashed, noteHref, noteIcon, noteTitle, type Note, type NotePageKind } from "@/lib/notes";
 import { NOTE_PAGE_KINDS, PAGE_KIND_META } from "@/lib/note-pages/registry";
 import { cn } from "@/lib/utils";
@@ -135,9 +136,13 @@ function TemplateRow({ note, selected, onOpen, onCreated }: { note: Note; select
     if (renameDone.current) return;
     renameDone.current = true;
     setRenaming(false);
-    if (!cancelled.current && title !== note.title) void act(() => useNotes.getState().updateNote(note.id!, { title: title.trim() }));
+    if (!cancelled.current && title !== note.title) rename(title.trim());
     row.current?.focus();
   };
+  // The rename box is gone by now, so Retry is what keeps the typed title.
+  const rename = (next: string) =>
+    void useNotes.getState().updateNote(note.id!, { title: next })
+      .catch((error) => saveFailed("the template title", error, () => rename(next)));
   return <div ref={row} tabIndex={-1} className={cn("group flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/60", selected ? "bg-primary/12 text-primary" : "hover:bg-muted/50")}
     onContextMenu={(event) => { event.preventDefault(); setMenuOpen(true); }}>
     {iconOpen ? <span ref={picker}><ProjectIconPicker value={note.icon} label="Change template icon" className="size-5 bg-transparent" onChange={(icon) => void act(() => useNotes.getState().updateNote(note.id!, { icon }))}>

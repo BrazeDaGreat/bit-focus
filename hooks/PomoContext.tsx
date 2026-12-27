@@ -53,6 +53,8 @@ import { usePreferences } from "@/hooks/usePreferences";
 import { usePomodoroLog } from "@/hooks/usePomodoroLog";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
 import { multitaskSegments, useMultitask } from "@/hooks/useMultitask";
+import { useTimerResume } from "@/hooks/useTimerResume";
+import { takeAppReload } from "@/lib/app-reload";
 import { playNotificationSound } from "@/lib/sound";
 import { showSystemNotification } from "@/lib/notify";
 import {
@@ -107,6 +109,11 @@ interface PomoControls {
   completePomodoro: () => void;
   extend: (seconds?: number) => void;
   resetCycle: () => void;
+  /**
+   * The timer as of now, without subscribing to it. For code that needs the
+   * clock at the moment something happens, not on screen.
+   */
+  getTimer: () => PomoState;
 }
 
 // Clock readers need every second; status/settings readers only need transitions.
@@ -188,8 +195,10 @@ function readSegments(): FocusSegment[] {
  * @returns Provider component with timer state and controls
  */
 export function PomoProvider({ children }: { children: React.ReactNode }) {
-  const { tag } = useTag();
-  const { name, webhook, sendWebhookUpdates } = useConfig();
+  const tag = useTag((s) => s.tag);
+  const name = useConfig((s) => s.name);
+  const webhook = useConfig((s) => s.webhook);
+  const sendWebhookUpdates = useConfig((s) => s.sendWebhookUpdates);
   const originalTitleRef = useRef<string | null>(null);
   // Persistence waits for the restore so defaults never overwrite saved state.
   const [restored, setRestored] = useState(false);
@@ -425,9 +434,15 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     const wasRunning = localStorage.getItem(LS.running) === "1";
     let elapsedSeconds = parseInt(localStorage.getItem(LS.time) ?? "0", 10) || 0;
 
-    // A running timer keeps running only when the user asked for it.
-    const resume =
-      usePreferences.getState().resumeTimerOnReload && wasRunning && savedStart > 0;
+    // A running timer keeps running only when the user asked for it, or when
+    // the app itself reloaded the page.
+    const { resumeTimerOnReload, offerTimerResume } = usePreferences.getState();
+    const appReloaded = takeAppReload();
+    const resume = (resumeTimerOnReload || appReloaded) && wasRunning && savedStart > 0;
+    if (!resume && offerTimerResume && wasRunning && savedStart > 0 && elapsedSeconds > 0) {
+      const closedAt = savedStart + elapsedSeconds * 1000;
+      useTimerResume.getState().offer(Math.max(0, Math.round((Date.now() - closedAt) / 1000)));
+    }
     if (resume) {
       elapsedSeconds = Math.max(0, Math.floor((Date.now() - savedStart) / 1000));
     }
@@ -837,6 +852,10 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     },
     resetCycle: () => {
       send({ type: "RESET_CYCLE" });
+    },
+    getTimer: () => {
+      const s = stateRef.current;
+      return s.isRunning ? { ...s, elapsedSeconds: liveElapsed(s, Date.now()) } : s;
     },
   }), [finishSession, advancePhase, announce, send]);
 

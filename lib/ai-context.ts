@@ -12,7 +12,7 @@
  * attach; long histories are better left to tools.
  */
 
-import dayjs from "dayjs";
+import { differenceInYears, format, isAfter, isSameDay, isValid, parseISO, subDays } from "date-fns";
 import { GEM, formatGems, shortfall, type LedgerSummary } from "@/lib/rewards";
 import type { FocusSession } from "@/hooks/useFocus";
 import type { Project } from "@/hooks/useProjects";
@@ -79,12 +79,11 @@ function minutesBetween(session: FocusSession): number {
 function dailyTotals(sessions: FocusSession[], days: number): string {
   const lines: string[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const day = dayjs().subtract(i, "day");
-    const key = day.format("YYYY-MM-DD");
+    const day = subDays(new Date(), i);
     const minutes = sessions
-      .filter((s) => dayjs(s.startTime).format("YYYY-MM-DD") === key)
+      .filter((s) => isSameDay(s.startTime, day))
       .reduce((sum, s) => sum + minutesBetween(s), 0);
-    if (minutes > 0) lines.push(`${day.format("ddd D MMM")}: ${minutes}m`);
+    if (minutes > 0) lines.push(`${format(day, "EEE d MMM")}: ${minutes}m`);
   }
   return lines.length ? lines.join("\n") : "No sessions recorded.";
 }
@@ -92,21 +91,26 @@ function dailyTotals(sessions: FocusSession[], days: number): string {
 function weeklyTotals(sessions: FocusSession[], weeks: number): string {
   const lines: string[] = [];
   for (let i = weeks - 1; i >= 0; i--) {
-    const end = dayjs().subtract(i * 7, "day");
-    const start = end.subtract(7, "day");
+    const end = subDays(new Date(), i * 7);
+    const start = subDays(end, 7);
     const minutes = sessions
-      .filter((s) => {
-        const at = dayjs(s.startTime);
-        return at.isAfter(start) && !at.isAfter(end);
-      })
+      .filter((s) => isAfter(s.startTime, start) && !isAfter(s.startTime, end))
       .reduce((sum, s) => sum + minutesBetween(s), 0);
     lines.push(
-      `${start.format("D MMM")}–${end.format("D MMM")}: ${Math.round(
+      `${format(start, "d MMM")}–${format(end, "d MMM")}: ${Math.round(
         minutes / 60
       )}h ${minutes % 60}m`
     );
   }
   return lines.join("\n");
+}
+
+function deadlineText(task: Task): string {
+  const deadline = taskDeadline(task);
+  if (!deadline) return "none";
+  // `format` throws on an unreadable date; keep the block usable.
+  if (!isValid(deadline)) return "Invalid Date";
+  return format(deadline, task.dueTime ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd");
 }
 
 /** Build one source's text block, or null when there is nothing to say. */
@@ -119,7 +123,9 @@ export function buildContextBlock(
       const parts: string[] = [];
       if (input.name && input.name !== "NULL") parts.push(`Name: ${input.name}`);
       if (input.dob) {
-        parts.push(`Age: ${dayjs().diff(dayjs(input.dob), "year")}`);
+        // A bare "yyyy-MM-dd" means local midnight, which `new Date` reads as UTC.
+        const dob = typeof input.dob === "string" ? parseISO(input.dob) : input.dob;
+        parts.push(`Age: ${differenceInYears(new Date(), dob)}`);
       }
       return parts.length ? `## Profile\n${parts.join("\n")}` : null;
     }
@@ -146,10 +152,10 @@ export function buildContextBlock(
       )}`;
 
     case "tags": {
-      const since = dayjs().subtract(30, "day");
+      const since = subDays(new Date(), 30);
       const totals = new Map<string, number>();
       for (const session of input.focusSessions) {
-        if (!dayjs(session.startTime).isAfter(since)) continue;
+        if (!isAfter(session.startTime, since)) continue;
         const key = session.tag?.trim() || "Untagged";
         totals.set(key, (totals.get(key) ?? 0) + minutesBetween(session));
       }
@@ -165,7 +171,7 @@ export function buildContextBlock(
       const projects = input.projects ?? [];
       const tasks = (input.tasks ?? []).filter((t) => !t.deletedAt);
       if (!projects.length && !tasks.length) return null;
-      const lines = tasks.slice(0, 150).map((task) => `${task.title} [${projects.find((p) => p.id === task.projectId)?.title || "Inbox"}] — ${task.completedAt ? "completed" : "active"}; parentId ${task.parentId ?? "none"}; notes ${descriptionText(task.description)}; priority ${task.priority}; tags ${task.tags.join(", ") || "none"}; deadline ${taskDeadline(task) ? dayjs(taskDeadline(task)).format(task.dueTime ? "YYYY-MM-DD HH:mm" : "YYYY-MM-DD") : "none"}; estimate ${task.estimateMinutes}m; actual ${Math.round(taskMinutes(task, input.focusSessions))}m`);
+      const lines = tasks.slice(0, 150).map((task) => `${task.title} [${projects.find((p) => p.id === task.projectId)?.title || "Inbox"}] — ${task.completedAt ? "completed" : "active"}; parentId ${task.parentId ?? "none"}; notes ${descriptionText(task.description)}; priority ${task.priority}; tags ${task.tags.join(", ") || "none"}; deadline ${deadlineText(task)}; estimate ${task.estimateMinutes}m; actual ${Math.round(taskMinutes(task, input.focusSessions))}m`);
       return `## Projects and tasks\n${projects.map((p) => `${p.title} (${p.status === "Closed" ? "archived" : "active"})`).join("\n")}\n${lines.join("\n")}`;
     }
 

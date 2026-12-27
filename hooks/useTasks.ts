@@ -4,6 +4,7 @@ import { migrateTasks } from "@/lib/task-migration";
 import type { Task, TaskFilter, TaskCriteria } from "@/lib/tasks";
 import { taskSuccessor, validTaskRecurrence } from "@/lib/tasks";
 import { noteChange } from "@/lib/sync/tracker";
+import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 
 type BatchTask = Pick<Task, "title" | "description" | "dueDate" | "dueDay" | "dueTime" | "estimateMinutes"> & {
   projectId: number | null;
@@ -12,9 +13,13 @@ type BatchTask = Pick<Task, "title" | "description" | "dueDate" | "dueDay" | "du
 interface TasksState {
   tasks: Task[];
   filters: TaskFilter[];
+  /** True until the first load settles. A later refresh never sets it again. */
   loading: boolean;
+  /** Why the last load failed. Tasks already held stay in place. */
   error: string | null;
   loadTasks: () => Promise<void>;
+  /** Load when nothing is held yet, or the stored tasks changed. Use this on page visits. */
+  ensureLoaded: () => Promise<void>;
   addTask: (title: string, defaults?: Partial<Task>) => Promise<number>;
   addTasks: (drafts: BatchTask[]) => Promise<void>;
   updateTask: (id: number, updates: Partial<Task>) => Promise<void>;
@@ -69,31 +74,28 @@ export async function ensureTaskMigration() {
   );
 }
 
-export const useTasks = create<TasksState>((set, get) => ({
+export const useTasks = create<TasksState>((set, get) => {
+  const loader = createStoreLoader(
+    ["task_items", "task_filters"],
+    async () => {
+      await ensureTaskMigration();
+      const [tasks, filters] = await Promise.all([db.tasks.toArray(), db.taskFilters.toArray()]);
+      const uids = tasks.flatMap((task) => (task.uid ? [task.uid] : []));
+      const tracked = await db.syncState.bulkGet(uids.map((uid): [string, string] => ["tasks", uid]));
+      uids.forEach((uid, i) => { if (!tracked[i]) noteChange("tasks", uid); });
+      return { tasks, filters };
+    },
+    ({ tasks, filters }) => set({ tasks, filters, loading: false, error: null }),
+    (error) => set({ loading: false, error: loadErrorMessage(error) }),
+  );
+
+  return {
   tasks: [],
   filters: [],
   loading: true,
   error: null,
-  loadTasks: async () => {
-    try {
-      await ensureTaskMigration();
-      const [tasks, filters] = await Promise.all([
-        db.tasks.toArray(),
-        db.taskFilters.toArray(),
-      ]);
-      for (const task of tasks) {
-        if (task.uid && !(await db.syncState.get(["tasks", task.uid])))
-          noteChange("tasks", task.uid);
-      }
-      set({ tasks, filters, error: null });
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : "Could not load tasks",
-      });
-    } finally {
-      set({ loading: false });
-    }
-  },
+  loadTasks: () => loader.load(),
+  ensureLoaded: () => loader.ensure(),
   addTask: async (title, defaults = {}) => {
     const task = newTask(title, defaults);
     const id = await db.transaction("rw", db.tasks, async () => {
@@ -258,4 +260,5 @@ export const useTasks = create<TasksState>((set, get) => ({
     await db.taskFilters.delete(id);
     set((state) => ({ filters: state.filters.filter((f) => f.id !== id) }));
   },
-}));
+  };
+});

@@ -30,7 +30,7 @@ import { deleteSessionsWithUndo } from "@/lib/focusUndo";
 import { calculateTime, formatTimeNew } from "@/lib/utils";
 import { FaTrash } from "react-icons/fa";
 import { FaEllipsis } from "react-icons/fa6";
-import dayjs from "dayjs";
+import { format, isSameDay, isValid } from "date-fns";
 
 interface FocusTableRowProps {
   session: FocusSession;
@@ -50,9 +50,11 @@ export default function FocusTableRow({
     new Date(session.endTime)
   );
   const durationText = formatTimeNew(duration, "H:M:S", "text");
-  const start = dayjs(session.startTime);
-  const end = dayjs(session.endTime);
-  const sameDay = start.isSame(end, "day");
+  const start = new Date(session.startTime);
+  const end = new Date(session.endTime);
+  const sameDay = isSameDay(start, end);
+  const show = (date: Date, pattern: string) =>
+    isValid(date) ? format(date, pattern) : "Invalid Date";
 
   return (
     <TableRow data-state={selected ? "selected" : undefined}>
@@ -69,17 +71,17 @@ export default function FocusTableRow({
       </TableCell>
 
       <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
-        <span className="text-foreground">{start.format("MMM D, YYYY")}</span>{" "}
-        {start.format("h:mm A")}
+        <span className="text-foreground">{show(start, "MMM d, yyyy")}</span>{" "}
+        {show(start, "h:mm a")}
       </TableCell>
 
       <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
         {sameDay ? (
-          end.format("h:mm A")
+          show(end, "h:mm a")
         ) : (
           <>
-            <span className="text-foreground">{end.format("MMM D, YYYY")}</span>{" "}
-            {end.format("h:mm A")}
+            <span className="text-foreground">{show(end, "MMM d, yyyy")}</span>{" "}
+            {show(end, "h:mm a")}
           </>
         )}
       </TableCell>
@@ -100,7 +102,7 @@ export default function FocusTableRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuLabel className="text-xs font-mono text-muted-foreground">
-              {start.format("MMM D, YYYY")}
+              {show(start, "MMM d, yyyy")}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <EditFocusSession

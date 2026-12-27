@@ -13,7 +13,6 @@ import { useTasks } from "@/hooks/useTasks";
 import { useNotes } from "@/hooks/useNotes";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
 import { DEFAULT_BASE_URL, isLocalEndpoint } from "@/lib/ai-models";
-import { buildWeeklyDigest } from "@/lib/ai-digest";
 import { isTrashed, noteHref } from "@/lib/notes";
 
 interface DigestDraft {
@@ -108,7 +107,7 @@ export default function WeeklyDigestButton() {
     // Load the Markdown/schema converter only when there is a review to save.
     const { markdownToNoteContent } = await import("@/lib/note-markdown");
     const content = markdownToNoteContent(pending.markdown);
-    await useNotes.getState().loadNotes();
+    await useNotes.getState().ensureLoaded();
     let note = pending.noteUid ? useNotes.getState().getByUid(pending.noteUid) : undefined;
     if (!note || isTrashed(note)) {
       note = await useNotes.getState().createNote({ title: pending.title, icon: "Sparkles" });
@@ -141,13 +140,16 @@ export default function WeeklyDigestButton() {
     setPhase(pending ? "saving" : "generating");
     try {
       if (!pending) {
-        await Promise.all([
-          useFocus.getState().loadFocusSessions(),
-          useTasks.getState().loadTasks(),
-          useNotes.getState().loadNotes(),
-          useTimeblocks.getState().loadTimeblocks(),
+        const [{ buildWeeklyDigest }] = await Promise.all([
+          import("@/lib/ai-digest"),
+          useFocus.getState().ensureLoaded(),
+          useTasks.getState().ensureLoaded(),
+          useNotes.getState().ensureLoaded(),
+          useTimeblocks.getState().ensureLoaded(),
         ]);
-        if (useTasks.getState().error) throw new Error("Couldn't read tasks");
+        // A summary of half the week would read as the whole of it.
+        if (useFocus.getState().loadError || useTasks.getState().error || useTimeblocks.getState().loadError)
+          throw new Error("Couldn't read the week");
         const summary = buildWeeklyDigest({
           now: new Date(), name: useConfig.getState().name,
           focusSessions: useFocus.getState().focusSessions,

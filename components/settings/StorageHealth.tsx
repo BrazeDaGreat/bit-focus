@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import dayjs from "dayjs";
+import { format, isValid } from "date-fns";
 import { toast } from "sonner";
 import { Group, Row, SettingsButton, Well } from "@/components/settings/parts";
 import { BACKUP_HEALTH_EVENT, LAST_COMPLETE_BACKUP_KEY, LAST_COMPLETE_BACKUP_SOURCE_KEY, formatStorageBytes, lastCompleteBackupAt, lastCompleteBackupSource, readStorageHealth, type StorageHealth as Health } from "@/lib/storage-health";
@@ -81,7 +81,7 @@ export default function StorageHealth() {
         <Row role="group" aria-label="Last complete backup" label="Last complete backup"
           hint={lastBackup && source === "discord" ? "Includes files. Keep a copy outside Discord too." : "Includes files. Keep the download somewhere other than this browser."}>
           <span className="text-xs tabular-nums text-muted-foreground">
-            {lastBackup ? `${source === "discord" ? "Uploaded to Discord" : "Download started"} ${dayjs(lastBackup).format("MMM D, h:mm A")}` : "No complete backup recorded on this device"}
+            {lastBackup && isValid(lastBackup) ? `${source === "discord" ? "Uploaded to Discord" : "Download started"} ${format(lastBackup, "MMM d, h:mm a")}` : "No complete backup recorded on this device"}
           </span>
         </Row>
       </Well>

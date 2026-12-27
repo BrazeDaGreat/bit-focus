@@ -72,9 +72,10 @@ test("command palette finds Notes body text, shows snippets, and excludes hidden
   await expect(page.getByRole("textbox", { name: "Page title", exact: true })).toHaveValue("Research notebook");
 });
 
-for (const mobile of [false, true]) {
-  test(`task filters combine and reveal matching subtasks on ${mobile ? "mobile" : "desktop"}`, async ({ page }, testInfo) => {
-    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+// Filters are not on phones, so a small tablet is the narrowest they have to fit.
+for (const tablet of [false, true]) {
+  test(`task filters combine and reveal matching subtasks on ${tablet ? "tablet" : "desktop"}`, async ({ page }, testInfo) => {
+    if (tablet) await page.setViewportSize({ width: 768, height: 1024 });
     await seedWorkspace(page);
     const search = page.getByRole("textbox", { name: "Search tasks", exact: true });
     await expect(search).toBeVisible({ timeout: 30_000 });

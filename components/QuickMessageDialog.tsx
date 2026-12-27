@@ -53,7 +53,8 @@ import { useIsMobile } from "@/hooks/useIsMobile";
  * ```
  */
 export default function QuickMessageDropdown() {
-  const { webhook, name } = useConfig();
+  const webhook = useConfig((s) => s.webhook);
+  const name = useConfig((s) => s.name);
   const [sending, setSending] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const isMobile = useIsMobile();

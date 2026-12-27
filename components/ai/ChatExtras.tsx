@@ -42,7 +42,7 @@ export function ChatAttachments({ input, setInput, attachments, onChange, childr
   useEffect(() => {
     if (!visible) return;
     setError(false);
-    void useNotes.getState().loadNotes().catch(() => setError(true));
+    void useNotes.getState().ensureLoaded().catch(() => setError(true));
   }, [visible]);
   const choices = useMemo<ChatAttachment[]>(() => [
     ...projects.filter((p) => p.id != null).map((p) => ({ key: `project:${p.id}`, label: `Project: ${p.title}`, href: `/projects?project=${p.id}`, content: JSON.stringify({ title: p.title, status: p.status, notes: p.notes, tasks: tasks.filter((t) => t.projectId === p.id && !t.deletedAt).map((t) => ({ title: t.title, description: descriptionText(t.description), due: t.dueDate, completed: !!t.completedAt, estimateMinutes: t.estimateMinutes })) }) })),
@@ -147,7 +147,7 @@ export function SaveAnswerDialog({ text, title, onClose }: { text: string | null
   useEffect(() => {
     if (text === null) return;
     setTarget(""); setNoteName(title); createdUid.current = null;
-    void useNotes.getState().loadNotes().catch(() => toast.error("Couldn't load Notes"));
+    void useNotes.getState().ensureLoaded().catch(() => toast.error("Couldn't load Notes"));
   }, [text, title]);
   const save = async () => {
     if (!text || busy) return;
@@ -155,7 +155,7 @@ export function SaveAnswerDialog({ text, title, onClose }: { text: string | null
     try {
       const { markdownToNoteContent } = await import("@/lib/note-markdown");
       const content = markdownToNoteContent(text);
-      await useNotes.getState().loadNotes();
+      await useNotes.getState().ensureLoaded();
       const store = useNotes.getState();
       let note = target ? store.notes.find((n) => n.uid === target && !isTrashed(n)) : createdUid.current ? store.getByUid(createdUid.current) : undefined;
       if (target && !note) throw new Error("The selected page is no longer available");

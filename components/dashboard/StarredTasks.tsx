@@ -13,10 +13,10 @@ import { useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { Play, Star } from "lucide-react";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
+import { saveFailed } from "@/lib/save-error";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import { isTaskOverdue, starredTasks, taskDeadline, type Task } from "@/lib/tasks";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
@@ -26,8 +26,9 @@ import { TaskRowActions } from "@/components/tasks/TaskRowActions";
 const VISIBLE = 5;
 
 export default function StarredTasks({ className }: { className?: string }): JSX.Element | null {
-  const { tasks, updateTask } = useTasks();
-  const { projects } = useProjects();
+  const tasks = useTasks((s) => s.tasks);
+  const updateTask = useTasks((s) => s.updateTask);
+  const projects = useProjects((s) => s.projects);
   const { startTask, state } = usePomoStatus();
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
@@ -42,8 +43,10 @@ export default function StarredTasks({ className }: { className?: string }): JSX
     title: task.title,
     tag: task.primaryTag || task.tags[0] || "Focus",
   });
-  const complete = (task: Task) =>
-    void updateTask(task.id!, { completedAt: new Date() }).catch(() => toast.error("Could not complete task"));
+  const complete = (task: Task, completedAt = new Date()) =>
+    void updateTask(task.id!, { completedAt }).catch((error) =>
+      saveFailed("the task", error, () => complete(task, completedAt)),
+    );
 
   return (
     <section aria-label="Starred tasks" className={className}>

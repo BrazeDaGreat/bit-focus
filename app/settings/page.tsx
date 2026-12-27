@@ -19,14 +19,14 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
-import dayjs from "dayjs";
-import relativeTime from "dayjs/plugin/relativeTime";
+import { format, formatDistanceToNow, isValid, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { BirthDatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Kbd } from "@/components/ui/kbd";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import RewardSettings, { RewardWebhookRows } from "@/components/settings/RewardSettings";
 import StorageHealth from "@/components/settings/StorageHealth";
 import { FIELD_CLASS, Group, Row, SettingsButton, Well } from "@/components/settings/parts";
@@ -42,9 +42,13 @@ import { notificationsSupported, requestNotificationPermission } from "@/lib/not
 import { lastAutoBackupAt } from "@/lib/autoBackup";
 import SaveManager from "@/lib/SaveManager";
 import { useBackupRestore } from "@/components/BackupRestore";
+import { saveFailed } from "@/lib/save-error";
 import { cn } from "@/lib/utils";
 
-dayjs.extend(relativeTime);
+/** A stored date as the date field's `yyyy-MM-dd`, or empty when there is none. */
+function dateInput(date: Date | null): string {
+  return date && isValid(new Date(date)) ? format(new Date(date), "yyyy-MM-dd") : "";
+}
 
 type SectionId = "profile" | "account" | "timer" | "rewards" | "notifications" | "data" | "features";
 const SECTION_IDS: SectionId[] = ["profile", "account", "timer", "rewards", "notifications", "data", "features"];
@@ -66,10 +70,16 @@ interface SectionMeta {
 }
 
 export default function SettingsPage(): JSX.Element {
-  const { name, featureToggles, webhook } = useConfig();
-  const { user } = useAuth();
+  const name = useConfig((s) => s.name);
+  const featureToggles = useConfig((s) => s.featureToggles);
+  const webhook = useConfig((s) => s.webhook);
+  const user = useAuth((s) => s.user);
   const { state } = usePomoStatus();
-  const { autoBackup, phaseNotifications, focusEndSound, breakEndSound, soundVolume } = usePreferences();
+  const autoBackup = usePreferences((s) => s.autoBackup);
+  const phaseNotifications = usePreferences((s) => s.phaseNotifications);
+  const focusEndSound = usePreferences((s) => s.focusEndSound);
+  const breakEndSound = usePreferences((s) => s.breakEndSound);
+  const soundVolume = usePreferences((s) => s.soundVolume);
   const [active, setActive] = useState<SectionId>("profile");
 
   const hasName = !!name && name !== "NULL";
@@ -106,7 +116,7 @@ export default function SettingsPage(): JSX.Element {
       id: "data",
       title: "Data",
       description: "Everything is stored in this browser. Back it up so a cleared browser doesn't take it with it.",
-      status: autoBackup ? (lastBackup ? `Backed up ${dayjs(lastBackup).fromNow()}` : "Daily backup on") : "Manual backups",
+      status: autoBackup ? (lastBackup && isValid(lastBackup) ? `Backed up ${formatDistanceToNow(lastBackup, { addSuffix: true })}` : "Daily backup on") : "Manual backups",
     },
     {
       id: "features",
@@ -130,6 +140,14 @@ export default function SettingsPage(): JSX.Element {
     return () => window.removeEventListener("hashchange", read);
   }, []);
 
+  // Keep the open section's tab in sight, with its neighbours either side.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const tab = tabs?.querySelector<HTMLElement>("[aria-current=page]");
+    if (tabs && tab) tabs.scrollTo({ left: tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2 });
+  }, [current.id]);
+
   const select = useCallback((id: SectionId) => {
     setActive(id);
     try {
@@ -140,9 +158,13 @@ export default function SettingsPage(): JSX.Element {
   }, []);
 
   return (
-    <div className="mx-auto w-full max-w-screen-lg flex-1 px-4 py-6 sm:px-6 sm:py-8">
-      {/* Phones: section chips */}
-      <nav className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:hidden" aria-label="Settings sections">
+    <div className="mx-auto w-full max-w-screen-lg flex-1 px-4 py-6 sm:px-6 sm:py-8 phone:px-4 phone:pt-0 phone:pb-4">
+      {/* Smaller screens: one row of section tabs. The faded edges say there is more to swipe to. */}
+      <nav
+        ref={tabsRef}
+        className="no-scroll-wheel relative -mx-4 mb-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-2rem),transparent)] lg:hidden phone:mb-2 phone:gap-0.5"
+        aria-label="Settings sections"
+      >
         {sections.map((s) => (
           <button
             key={s.id}
@@ -150,10 +172,10 @@ export default function SettingsPage(): JSX.Element {
             onClick={() => select(s.id)}
             aria-current={current.id === s.id ? "page" : undefined}
             className={cn(
-              "h-9 shrink-0 rounded-lg px-3 text-sm transition-colors duration-150",
+              "h-9 shrink-0 touch-manipulation rounded-lg px-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary phone:h-12 phone:rounded-xl phone:px-4 phone:text-base",
               current.id === s.id
                 ? "bg-primary/12 font-medium text-foreground"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted phone:bg-transparent"
             )}
           >
             {s.title}
@@ -221,16 +243,7 @@ function SectionBody({ id }: { id: SectionId }): JSX.Element {
       return (
         <>
           <PomodoroSettings />
-          <Group title="When the page reloads">
-            <Well>
-              <PreferenceRow
-                id="pref-resume"
-                label="Keep the timer running"
-                hint="A running timer picks up where it was when you come back. Off: it pauses."
-                preference="resumeTimerOnReload"
-              />
-            </Well>
-          </Group>
+          <ReloadChoice />
         </>
       );
     case "rewards":
@@ -265,32 +278,71 @@ function SectionBody({ id }: { id: SectionId }): JSX.Element {
   }
 }
 
-function PreferenceRow({
-  id,
-  label,
-  hint,
-  preference,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  preference: "resumeTimerOnReload" | "autoBackup";
-}): JSX.Element {
-  const checked = usePreferences((s) => s[preference]);
+// ── Timer ───────────────────────────────────────────────────────────────────────────
+
+/** One choice over two preferences: whether a reload pauses, and whether to offer resuming. */
+const RELOAD_CHOICES = [
+  { value: "run", label: "Keep running", hint: "The timer carries on, and the time away counts." },
+  { value: "ask", label: "Pause and ask", hint: "The timer pauses and offers to resume. Time away isn't counted." },
+  { value: "pause", label: "Pause", hint: "The timer stays paused until you start it. Time away isn't counted." },
+] as const;
+
+function ReloadChoice(): JSX.Element {
+  const resume = usePreferences((s) => s.resumeTimerOnReload);
+  const offer = usePreferences((s) => s.offerTimerResume);
   const setPreference = usePreferences((s) => s.setPreference);
+  const selected = resume ? "run" : offer ? "ask" : "pause";
+
+  const choose = (value: string) => {
+    setPreference("resumeTimerOnReload", value === "run");
+    setPreference("offerTimerResume", value !== "pause");
+  };
+
   return (
-    <Row id={id} label={label} hint={hint}>
-      <Switch id={id} checked={checked} onCheckedChange={(v) => setPreference(preference, v)} />
-    </Row>
+    <Group title="When the page reloads">
+      <RadioGroup
+        value={selected}
+        onValueChange={choose}
+        aria-label="When the page reloads"
+        className="gap-0.5 rounded-xl bg-muted/60 p-1"
+      >
+        {RELOAD_CHOICES.map(({ value, label, hint }) => (
+          <label
+            key={value}
+            htmlFor={`reload-${value}`}
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150",
+              selected === value ? "bg-background shadow-xs" : "hover:bg-background/60"
+            )}
+          >
+            <RadioGroupItem
+              id={`reload-${value}`}
+              value={value}
+              aria-labelledby={`reload-${value}-label`}
+              aria-describedby={`reload-${value}-hint`}
+              className="mt-0.5 bg-background"
+            />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span id={`reload-${value}-label`} className="text-sm font-medium">{label}</span>
+              <span id={`reload-${value}-hint`} className="text-xs text-muted-foreground">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+      <p className="px-1 text-xs text-muted-foreground">Closing the tab and opening it again counts as a reload.</p>
+    </Group>
   );
 }
 
 // ── Profile ───────────────────────────────────────────────────────────────────
 
 function ProfileForm(): JSX.Element {
-  const { name, dob, currency, updateConfig } = useConfig();
+  const name = useConfig((s) => s.name);
+  const dob = useConfig((s) => s.dob);
+  const currency = useConfig((s) => s.currency);
+  const updateConfig = useConfig((s) => s.updateConfig);
   const [draftName, setDraftName] = useState(name === "NULL" ? "" : name);
-  const [draftDob, setDraftDob] = useState(dob ? dayjs(dob).format("YYYY-MM-DD") : "");
+  const [draftDob, setDraftDob] = useState(dateInput(dob));
   const [draftCurrency, setDraftCurrency] = useState(currency);
 
   // Follow the store when it loads or sync updates it underneath us.
@@ -299,11 +351,11 @@ function ProfileForm(): JSX.Element {
     if (seeded.current || name === "NULL") return;
     seeded.current = true;
     setDraftName(name);
-    setDraftDob(dob ? dayjs(dob).format("YYYY-MM-DD") : "");
+    setDraftDob(dateInput(dob));
     setDraftCurrency(currency);
   }, [name, dob, currency]);
 
-  const savedDob = dob ? dayjs(dob).format("YYYY-MM-DD") : "";
+  const savedDob = dateInput(dob);
   const dirty =
     draftName.trim() !== (name === "NULL" ? "" : name) ||
     draftDob !== savedDob ||
@@ -314,11 +366,16 @@ function ProfileForm(): JSX.Element {
       toast.error("Enter a name. It's how BIT Focus greets you.");
       return;
     }
-    await updateConfig({
-      name: draftName.trim(),
-      dob: draftDob ? dayjs(draftDob).toDate() : null,
-      currency: draftCurrency,
-    });
+    try {
+      await updateConfig({
+        name: draftName.trim(),
+        dob: draftDob ? parseISO(draftDob) : null,
+        currency: draftCurrency,
+      });
+    } catch (error) {
+      saveFailed("your profile", error, () => void save());
+      return;
+    }
     toast.success("Profile saved.");
   };
 
@@ -395,7 +452,10 @@ function NotificationRow(): JSX.Element {
  * for a saved URL, since there is nowhere to post without one.
  */
 function WebhookSettings(): JSX.Element {
-  const { webhook, sendWebhookUpdates, featureToggles, updateConfig } = useConfig();
+  const webhook = useConfig((s) => s.webhook);
+  const sendWebhookUpdates = useConfig((s) => s.sendWebhookUpdates);
+  const rewardsOn = useConfig((s) => s.featureToggles.rewards);
+  const updateConfig = useConfig((s) => s.updateConfig);
   const [draft, setDraft] = useState(webhook);
 
   useEffect(() => setDraft(webhook), [webhook]);
@@ -407,8 +467,21 @@ function WebhookSettings(): JSX.Element {
   const save = async () => {
     if (!valid) return;
     const url = draft.trim();
-    await updateConfig(url ? { webhook: url } : { webhook: "", sendWebhookUpdates: false });
+    try {
+      await updateConfig(url ? { webhook: url } : { webhook: "", sendWebhookUpdates: false });
+    } catch (error) {
+      saveFailed("the webhook", error, () => void save());
+      return;
+    }
     toast.success(url ? "Webhook saved." : "Webhook removed.");
+  };
+
+  const setPosting = async (enabled: boolean) => {
+    try {
+      await updateConfig({ sendWebhookUpdates: enabled });
+    } catch (error) {
+      saveFailed("the webhook setting", error, () => void setPosting(enabled));
+    }
   };
 
   return (
@@ -445,10 +518,10 @@ function WebhookSettings(): JSX.Element {
           id="settings-webhook-updates"
           checked={hasWebhook && sendWebhookUpdates}
           disabled={!hasWebhook}
-          onCheckedChange={(v) => void updateConfig({ sendWebhookUpdates: v })}
+          onCheckedChange={(v) => void setPosting(v)}
         />
       </Row>
-      {featureToggles.rewards && <RewardWebhookRows disabled={!hasWebhook} />}
+      {rewardsOn && <RewardWebhookRows disabled={!hasWebhook} />}
     </Well>
   );
 }
@@ -459,6 +532,7 @@ function BackupRows(): JSX.Element {
   const fileRef = useRef<HTMLInputElement>(null);
   const { prepareRestore, restoreDialog, busy } = useBackupRestore();
   const autoBackup = usePreferences((s) => s.autoBackup);
+  const setPreference = usePreferences((s) => s.setPreference);
   const lastBackup = lastAutoBackupAt();
   const [exporting, setExporting] = useState(false);
   const exportLock = useRef(false);
@@ -484,16 +558,17 @@ function BackupRows(): JSX.Element {
 
   return (
     <Well>
-      <PreferenceRow
+      <Row
         id="pref-backup"
         label="Automatic backup"
         hint={
-          autoBackup && lastBackup
-            ? `Every 24 hours while the app is open, without files. Last one ${dayjs(lastBackup).format("MMM D, h:mm A")}.`
+          autoBackup && lastBackup && isValid(lastBackup)
+            ? `Every 24 hours while the app is open, without files. Last one ${format(lastBackup, "MMM d, h:mm a")}.`
             : "Every 24 hours while the app is open, without files."
         }
-        preference="autoBackup"
-      />
+      >
+        <Switch id="pref-backup" checked={autoBackup} onCheckedChange={(v) => setPreference("autoBackup", v)} />
+      </Row>
       <Row label="Backup file" hint="Exports include files. You review a backup before it replaces anything.">
         <div className="flex flex-wrap gap-2">
           <input ref={fileRef} type="file" accept=".bitf.json,application/json" className="hidden" onChange={importFile} />
@@ -513,7 +588,17 @@ function BackupRows(): JSX.Element {
 // ── Features ──────────────────────────────────────────────────────────────────
 
 function FeatureRows(): JSX.Element {
-  const { featureToggles, setFeatureToggle } = useConfig();
+  const featureToggles = useConfig((s) => s.featureToggles);
+  const setFeatureToggle = useConfig((s) => s.setFeatureToggle);
+
+  const toggle = async (key: FeatureKey, enabled: boolean) => {
+    try {
+      await setFeatureToggle(key, enabled);
+    } catch (error) {
+      saveFailed("the feature setting", error, () => void toggle(key, enabled));
+    }
+  };
+
   return (
     <Well>
       {FEATURE_LIST.map(({ key, label, hint }) => (
@@ -521,7 +606,7 @@ function FeatureRows(): JSX.Element {
           <Switch
             id={`feature-${key}`}
             checked={featureToggles[key]}
-            onCheckedChange={(checked) => void setFeatureToggle(key, checked)}
+            onCheckedChange={(checked) => void toggle(key, checked)}
           />
         </Row>
       ))}

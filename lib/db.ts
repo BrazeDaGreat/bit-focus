@@ -715,3 +715,12 @@ class BitFocusDB extends Dexie {
 // Export singleton database instance
 const db = new BitFocusDB();
 export default db;
+
+/**
+ * Open the database when it is not open yet. Dexie opens by itself on first
+ * use, but after a failed open it rejects every read until told to try again,
+ * so anything offering a retry has to go through here.
+ */
+export async function ensureOpen(): Promise<void> {
+  if (!db.isOpen()) await db.open();
+}

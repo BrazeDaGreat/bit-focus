@@ -45,6 +45,7 @@
 
 import { create } from "zustand";
 import { persist, PersistStorage } from "zustand/middleware";
+import { saveFailed } from "@/lib/save-error";
 import {
   clearAllJots,
   clearCompletedJots,
@@ -188,7 +189,12 @@ const storage: PersistStorage<NotepadState> = {
    * @param {any} value - Notepad data to store
    */
   setItem: (key, value) => {
-    localStorage.setItem(key, JSON.stringify(value));
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (error) {
+      // The text stays on screen; the next edit tries again.
+      saveFailed("the notepad", error);
+    }
   },
   
   /**

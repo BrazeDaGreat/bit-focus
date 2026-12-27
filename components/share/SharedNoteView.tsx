@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
+import { SharedArticleSkeleton } from "@/components/share/SharedNoteSkeleton";
 import { THEMES } from "@/lib/ThemeManager";
 import { decodeEmbeddedShare, fetchShare, type SharedNote } from "@/lib/note-share";
 import { NOTE_ICON } from "@/lib/notes";
@@ -218,16 +219,7 @@ export default function SharedNoteView({ id }: { id?: string }): JSX.Element {
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 pb-16 pt-8 sm:px-8 sm:pt-14">
         {load.state === "loading" ? (
-          <div aria-label="Loading shared page">
-            <Skeleton className="size-14 rounded-2xl" />
-            <Skeleton className="mt-5 h-10 w-2/3 rounded-lg" />
-            <Skeleton className="mt-4 h-4 w-48 rounded-lg" />
-            <div className="mt-10 space-y-3">
-              <Skeleton className="h-5 w-full rounded-lg" />
-              <Skeleton className="h-5 w-5/6 rounded-lg" />
-              <Skeleton className="h-5 w-2/3 rounded-lg" />
-            </div>
-          </div>
+          <SharedArticleSkeleton />
         ) : !note ? (
           <div className="rounded-xl bg-muted/40 p-5">
             <p className="text-sm font-medium">

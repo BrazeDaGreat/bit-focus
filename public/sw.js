@@ -15,6 +15,10 @@
  * `next build`). Pages only reference their first-paint chunks, so without
  * that list anything loaded through `next/dynamic` or `import()` is missing
  * offline and the page crashes. Each build gets its own cache.
+ *
+ * A new worker waits until the page asks it to take over (or every tab has
+ * closed), and keeps the previous build's cache so tabs still running that
+ * build can load their chunks.
  */
 
 try {
@@ -25,6 +29,10 @@ try {
 
 const PRECACHE = self.__BITFOCUS_PRECACHE || { version: "dev", assets: [] };
 const CACHE = `bitfocus-${PRECACHE.version}`;
+
+/** Records which build's cache was last in use. Not prefixed like a build cache. */
+const STATE_CACHE = "bitf-sw-state";
+const ACTIVE_BUILD = "/__active-build";
 
 const PAGES = [
   "/",
@@ -37,6 +45,7 @@ const PAGES = [
   "/changelog",
   "/ai",
   "/settings",
+  "/more",
 ];
 
 const STATIC_ASSETS = [
@@ -90,16 +99,35 @@ self.addEventListener("install", (event) => {
         })
       );
       await precacheAssets(cache, [...assets]);
-      await self.skipWaiting();
     })()
   );
 });
 
+/** Sent by the page when the person chooses to reload into this build. */
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+/** Drop builds nothing runs any more, keeping this one and the one before it. */
+async function dropOldCaches() {
+  const state = await caches.open(STATE_CACHE);
+  const record = await state.match(ACTIVE_BUILD);
+  const recorded = record && (await record.text());
+  // Creation order, oldest first.
+  const keys = (await caches.keys()).filter((k) => k.startsWith("bitfocus-"));
+  // With no record, the worker being replaced is the kind that deleted every
+  // other cache when it took over, so the one it used is the oldest.
+  const previous = recorded && recorded !== CACHE ? recorded : keys.find((k) => k !== CACHE);
+  // Caches opened after this one belong to a newer build still on its way.
+  const older = keys.slice(0, Math.max(0, keys.indexOf(CACHE)));
+  await Promise.all(older.filter((k) => k !== previous).map((k) => caches.delete(k)));
+  await state.put(ACTIVE_BUILD, new Response(CACHE));
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await dropOldCaches();
       await self.clients.claim();
     })()
   );
@@ -126,7 +154,8 @@ async function networkFirst(request, fallbackUrl) {
 /** Cache first for immutable build assets. */
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  // A tab on the other build asks for chunks only that build's cache holds.
+  const cached = (await cache.match(request)) || (await caches.match(request));
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) cache.put(request, response.clone());

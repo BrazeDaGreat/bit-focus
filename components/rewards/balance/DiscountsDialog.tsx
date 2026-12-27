@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { Switch } from "@/components/ui/switch";
 import { useRewards } from "@/hooks/useRewards";
+import { saveFailed } from "@/lib/save-error";
 import { cn } from "@/lib/utils";
 import { FIELD, ICON_BUTTON, PRIMARY } from "./shared";
 
@@ -32,10 +33,17 @@ export function DiscountsDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
   async function submit() {
     if (!valid) return;
+    const before = useRewards.getState().discounts.length;
     await addDiscount(title.trim(), value);
+    // A failed add is reported by the store; keep what was typed.
+    if (useRewards.getState().discounts.length === before) return;
     toast.success(`Added −${value}% ${title.trim()}`);
     setTitle("");
     setPercent("");
+  }
+
+  function remove(id: number) {
+    void deleteDiscount(id).catch((error) => saveFailed("the discount", error, () => remove(id)));
   }
 
   return (
@@ -92,7 +100,10 @@ export function DiscountsDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <div key={discount.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-muted/50">
                 <Switch
                   checked={discount.active}
-                  onCheckedChange={() => discount.id != null && void toggleDiscount(discount.id)}
+                  onCheckedChange={() =>
+                    discount.id != null &&
+                    void toggleDiscount(discount.id).catch((error) => saveFailed("the discount", error))
+                  }
                   aria-label={`${discount.active ? "Switch off" : "Switch on"} ${discount.title}`}
                 />
                 <span className={cn("min-w-0 flex-1 truncate text-sm", !discount.active && "text-muted-foreground")}>
@@ -104,7 +115,7 @@ export function DiscountsDialog({ open, onOpenChange }: { open: boolean; onOpenC
                   className={cn(ICON_BUTTON, "h-8 w-8 hover:text-destructive")}
                   aria-label={`Delete ${discount.title}`}
                   title="Delete"
-                  onClick={() => discount.id != null && void deleteDiscount(discount.id)}
+                  onClick={() => discount.id != null && remove(discount.id)}
                 >
                   <Trash2 className="size-4" />
                 </button>

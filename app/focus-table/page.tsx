@@ -28,6 +28,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import LoadError from "@/components/LoadError";
+import { FocusTableSkeleton, SessionRowsSkeleton } from "./FocusTableSkeleton";
 import {
   Dialog,
   DialogContent,
@@ -77,15 +79,18 @@ const SORTABLE_COLUMNS: { key: SortKey; label: string; className?: string }[] =
   ];
 
 export default function FocusTablePage(): JSX.Element {
-  return <Suspense><FocusTableContent /></Suspense>;
+  return <Suspense fallback={<FocusTableSkeleton />}><FocusTableContent /></Suspense>;
 }
 
 function FocusTableContent(): JSX.Element {
-  const { focusSessions, loadingFocusSessions, loadFocusSessions } = useFocus();
+  const focusSessions = useFocus((s) => s.focusSessions);
+  const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
+  const loadError = useFocus((s) => s.loadError);
+  const loadFailed = loadError !== null && focusSessions.length === 0;
 
   useEffect(() => {
-    loadFocusSessions();
-  }, [loadFocusSessions]);
+    void useFocus.getState().ensureLoaded();
+  }, []);
 
   const params = useSearchParams();
   const sourceFrom = params.get("sourceFrom");
@@ -146,18 +151,22 @@ function FocusTableContent(): JSX.Element {
               Focus Table
             </p>
             {/* Totals strip — live summary of the filtered set */}
-            <p className="text-sm mt-1">
-              <span className="font-mono font-semibold tabular-nums">
-                {totals.count}
-              </span>{" "}
-              <span className="text-muted-foreground">
-                {totals.count === 1 ? "session" : "sessions"} ·
-              </span>{" "}
-              <span className="font-mono font-semibold tabular-nums">
-                {totalText}
-              </span>{" "}
-              <span className="text-muted-foreground">total</span>
-            </p>
+            {loadingFocusSessions ? (
+              <Skeleton className="mt-2 h-4 w-44" />
+            ) : loadFailed ? null : (
+              <p className="text-sm mt-1">
+                <span className="font-mono font-semibold tabular-nums">
+                  {totals.count}
+                </span>{" "}
+                <span className="text-muted-foreground">
+                  {totals.count === 1 ? "session" : "sessions"} ·
+                </span>{" "}
+                <span className="font-mono font-semibold tabular-nums">
+                  {totalText}
+                </span>{" "}
+                <span className="text-muted-foreground">total</span>
+              </p>
+            )}
           </div>
 
           <Button
@@ -226,13 +235,13 @@ function FocusTableContent(): JSX.Element {
             </TableHeader>
             <TableBody>
               {loadingFocusSessions ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell colSpan={6}>
-                      <Skeleton className="h-6 w-full" />
-                    </TableCell>
-                  </TableRow>
-                ))
+                <SessionRowsSkeleton />
+              ) : loadFailed ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={6} className="whitespace-normal">
+                    <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} />
+                  </TableCell>
+                </TableRow>
               ) : pageRows.length === 0 ? (
                 <TableRow>
                   <TableCell
@@ -316,7 +325,7 @@ function BulkActionBar({
   selected: Set<number>;
   clearSelection: () => void;
 }): JSX.Element {
-  const { savedTags } = useTag();
+  const savedTags = useTag((s) => s.savedTags);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [tagPopoverOpen, setTagPopoverOpen] = useState(false);
   const [customTag, setCustomTag] = useState("");
@@ -326,16 +335,19 @@ function BulkActionBar({
   const applyTag = async (tag: string) => {
     const trimmed = tag.trim();
     if (!trimmed) return;
-    await retagSessionsWithUndo(ids, trimmed);
-    setTagPopoverOpen(false);
-    setCustomTag("");
-    clearSelection();
+    // A failed write keeps the selection and what was typed.
+    await retagSessionsWithUndo(ids, trimmed, () => {
+      setTagPopoverOpen(false);
+      setCustomTag("");
+      clearSelection();
+    });
   };
 
   const handleDelete = async () => {
-    await deleteSessionsWithUndo(ids);
-    setConfirmOpen(false);
-    clearSelection();
+    await deleteSessionsWithUndo(ids, () => {
+      setConfirmOpen(false);
+      clearSelection();
+    });
   };
 
   return (

@@ -16,7 +16,7 @@
 "use client";
 
 import type { JSX, ReactNode } from "react";
-import { displaySeconds, usePomo } from "@/hooks/PomoContext";
+import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
 import { useTag } from "@/hooks/useTag";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
 import { describeRing, type RingState } from "@/lib/timerRing";
@@ -26,41 +26,23 @@ import { FaForwardFast, FaPlus, FaArrowUpRightFromSquare } from "react-icons/fa6
 import { BlockTimerLine } from "@/components/now/BlockTimerLine";
 
 export default function PipTimer(): JSX.Element {
-  const { state, start, pause, reset, extend } = usePomo();
-  const { tag, savedTags } = useTag();
-  const { goalMinutes } = useFocusGoal();
+  const { state, start, pause, reset, extend } = usePomoStatus();
+  const tag = useTag((s) => s.tag);
+  const tagColor = useTag((s) => s.savedTags.find((t) => t.t === s.tag)?.c);
 
-  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
-  const ring = describeRing(state, goalMinutes, hasElapsed);
+  const hasElapsed = state.isRunning || state.hasElapsed;
   const isPomodoro = state.mode === "pomodoro";
   const isBreak = isPomodoro && state.phase === "break";
-  const tagColor = savedTags.find((t) => t.t === tag)?.c;
   const startLabel = state.isRunning ? "Pause" : hasElapsed ? "Resume" : "Start";
 
   return (
     <main className="flex h-screen w-screen select-none items-center gap-4 overflow-hidden bg-background px-4 py-3 text-foreground">
-      <MiniRing ring={ring} isRunning={state.isRunning} hasGoal={!!goalMinutes} />
+      <LiveRing />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phase and tag */}
         <div className="flex min-w-0 items-center gap-2">
-          <span
-            className="flex shrink-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.16em] transition-colors duration-700"
-            style={{ color: ring.color }}
-          >
-            {state.isRunning && (
-              <span
-                className="size-1.5 rounded-full motion-safe:animate-pulse"
-                style={{ backgroundColor: ring.color }}
-              />
-            )}
-            {ring.label}
-            {ring.cycle && (
-              <span className="font-mono tracking-normal text-muted-foreground">
-                {ring.cycle.current}/{ring.cycle.total}
-              </span>
-            )}
-          </span>
+          <PhaseLine />
           {tag && (
             <span className="ml-auto flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
               <span
@@ -72,10 +54,7 @@ export default function PipTimer(): JSX.Element {
           )}
         </div>
 
-        {/* Clock */}
-        <span className="mt-1 font-mono text-[2.5rem] font-semibold leading-none tracking-tighter tabular-nums">
-          {formatClock(displaySeconds(state))}
-        </span>
+        <Clock />
 
         <BlockTimerLine className="mt-1" />
 
@@ -117,6 +96,57 @@ export default function PipTimer(): JSX.Element {
         </div>
       </div>
     </main>
+  );
+}
+
+// The ring, label and clock follow the timer each second; the rest of the window does not.
+
+/** The ring state as of this second. */
+function useLiveRing() {
+  const { state } = usePomo();
+  const goalMinutes = useFocusGoal((s) => s.goalMinutes);
+  const hasElapsed = state.startTime !== null || state.elapsedSeconds > 0;
+  return {
+    ring: describeRing(state, goalMinutes, hasElapsed),
+    isRunning: state.isRunning,
+    hasGoal: !!goalMinutes,
+  };
+}
+
+function LiveRing(): JSX.Element {
+  return <MiniRing {...useLiveRing()} />;
+}
+
+/** The line above the clock. It changes when a session passes its goal. */
+function PhaseLine(): JSX.Element {
+  const { ring, isRunning } = useLiveRing();
+  return (
+    <span
+      className="flex shrink-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.16em] transition-colors duration-700"
+      style={{ color: ring.color }}
+    >
+      {isRunning && (
+        <span
+          className="size-1.5 rounded-full motion-safe:animate-pulse"
+          style={{ backgroundColor: ring.color }}
+        />
+      )}
+      {ring.label}
+      {ring.cycle && (
+        <span className="font-mono tracking-normal text-muted-foreground">
+          {ring.cycle.current}/{ring.cycle.total}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Clock(): JSX.Element {
+  const { state } = usePomo();
+  return (
+    <span className="mt-1 font-mono text-[2.5rem] font-semibold leading-none tracking-tighter tabular-nums">
+      {formatClock(displaySeconds(state))}
+    </span>
   );
 }
 

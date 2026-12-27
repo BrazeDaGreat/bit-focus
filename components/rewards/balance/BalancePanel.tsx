@@ -13,7 +13,8 @@
 
 import { useMemo, useState } from "react";
 import { MoreHorizontal, SlidersHorizontal } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
+import LoadError from "@/components/LoadError";
+import { BalanceSkeleton } from "@/components/rewards/RewardsSkeleton";
 import { Gems } from "@/components/rewards/Gem";
 import { RewardIcon } from "@/components/rewards/reward-icons";
 import { useRewards, useRewardsUi } from "@/hooks/useRewards";
@@ -30,6 +31,7 @@ import {
   startOfDay,
   startOfWeek,
 } from "@/lib/rewards";
+import { saveFailed } from "@/lib/save-error";
 import { cn } from "@/lib/utils";
 import { DiscountsDialog } from "./DiscountsDialog";
 import { openRepay } from "./ManageBalanceDialog";
@@ -51,6 +53,8 @@ type MenuTarget = { kind: "panel" } | { kind: "goal" } | { kind: "loan"; uid: st
 
 export function BalancePanel() {
   const loaded = useRewards((s) => s.loaded);
+  const loadError = useRewards((s) => s.loadError);
+  const loadRewards = useRewards((s) => s.loadRewards);
   const items = useRewards((s) => s.items);
   const ledger = useRewards((s) => s.ledger);
   const discounts = useRewards((s) => s.discounts);
@@ -103,20 +107,12 @@ export function BalancePanel() {
     }
   }
 
+  function removeGoal() {
+    void setGoal(null).catch((error) => saveFailed("the savings goal", error, removeGoal));
+  }
+
   if (!loaded) {
-    return (
-      <section className="rounded-2xl border bg-card p-5 shadow-xs" aria-busy>
-        <div className="flex flex-col gap-5 lg:flex-row">
-          <div className="flex flex-col gap-2 lg:w-72">
-            <Skeleton className="h-3 w-16 rounded-md" />
-            <Skeleton className="h-10 w-40 rounded-lg" />
-            <Skeleton className="h-3 w-48 rounded-md" />
-            <Skeleton className="mt-2 h-10 w-40 rounded-lg" />
-          </div>
-          <Skeleton className="h-28 flex-1 rounded-xl" />
-        </div>
-      </section>
-    );
+    return loadError ? <LoadError what="your balance" retry={loadRewards} /> : <BalanceSkeleton />;
   }
 
   const target = menu.menu?.target;
@@ -288,7 +284,7 @@ export function BalancePanel() {
         {target?.kind === "goal" && goal && (
           <>
             {goalShort === 0 && <MenuItem onSelect={() => void redeemGoal()}>Redeem {goal.title}</MenuItem>}
-            <MenuItem onSelect={() => void setGoal(null)}>Remove goal</MenuItem>
+            <MenuItem onSelect={removeGoal}>Remove goal</MenuItem>
             <MenuSeparator />
           </>
         )}
@@ -311,7 +307,10 @@ export function BalancePanel() {
               <MenuCheck
                 key={discount.id}
                 checked={discount.active}
-                onChange={() => discount.id != null && void toggleDiscount(discount.id)}
+                onChange={() =>
+                  discount.id != null &&
+                  void toggleDiscount(discount.id).catch((error) => saveFailed("the discount", error))
+                }
               >
                 <span className="min-w-0 flex-1 truncate">{discount.title}</span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">−{discount.percentage}%</span>
@@ -323,7 +322,7 @@ export function BalancePanel() {
         ) : (
           <MenuItem onSelect={() => setDiscountsOpen(true)}>Discounts…</MenuItem>
         )}
-        {goal && target?.kind !== "goal" && <MenuItem onSelect={() => void setGoal(null)}>Remove goal</MenuItem>}
+        {goal && target?.kind !== "goal" && <MenuItem onSelect={removeGoal}>Remove goal</MenuItem>}
       </PointMenu>
 
       <DiscountsDialog open={discountsOpen} onOpenChange={setDiscountsOpen} />
