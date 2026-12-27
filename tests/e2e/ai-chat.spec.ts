@@ -64,7 +64,8 @@ test("saves new Notes pages and appends answers while preserving existing conten
   await page.getByRole("button", { name: "Create page", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Save answer to Notes" }).click();
-  await page.getByRole("combobox", { name: "Destination" }).selectOption("chat-note");
+  await page.getByRole("combobox", { name: "Destination" }).click();
+  await page.getByRole("option", { name: "Research", exact: true }).click();
   await page.getByRole("button", { name: "Append answer" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goto("/notes?page=chat-note");

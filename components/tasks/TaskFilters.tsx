@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import { Search } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Task } from "@/lib/tasks";
 import { EMPTY_TASK_FILTERS, hasTaskFilters, taskSearchTags, type TaskSearchFilters } from "@/lib/task-search";
 
@@ -21,15 +22,21 @@ export function TaskFilters({ tasks, value, onChange }: {
         {hasTaskFilters(value) && <button type="button" onClick={() => { onChange(EMPTY_TASK_FILTERS); searchRef.current?.focus(); }} className="h-8 shrink-0 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary">Clear filters</button>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Filter by tag" value={value.tag} onChange={(event) => onChange({ ...value, tag: event.target.value })} className={`${control} min-w-24 max-w-full flex-1 sm:flex-none sm:max-w-48`}>
-          <option value="">All tags</option>
-          {value.tag && !tags.includes(value.tag) && <option value={value.tag}>#{value.tag}</option>}
-          {tags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}
-        </select>
-        <select aria-label="Filter by priority" value={value.priority} onChange={(event) => onChange({ ...value, priority: event.target.value })} className={`${control} min-w-24 flex-1 sm:flex-none`}>
-          <option value="">All priorities</option>
-          {["None", "Low", "Medium", "High"].map((label, index) => <option key={label} value={String(index)}>{label}</option>)}
-        </select>
+        <Select value={value.tag ? `tag:${value.tag}` : "all"} onValueChange={(tag) => onChange({ ...value, tag: tag === "all" ? "" : tag.slice(4) })}>
+          <SelectTrigger aria-label="Filter by tag" className="h-10 min-w-24 max-w-full flex-1 rounded-lg bg-background sm:flex-none sm:max-w-48"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All tags</SelectItem>
+            {value.tag && !tags.includes(value.tag) && <SelectItem value={`tag:${value.tag}`}>#{value.tag}</SelectItem>}
+            {tags.map((tag) => <SelectItem key={tag} value={`tag:${tag}`}>#{tag}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={value.priority || "all"} onValueChange={(priority) => onChange({ ...value, priority: priority === "all" ? "" : priority })}>
+          <SelectTrigger aria-label="Filter by priority" className="h-10 min-w-24 flex-1 rounded-lg bg-background sm:flex-none"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All priorities</SelectItem>
+            {["None", "Low", "Medium", "High"].map((label, index) => <SelectItem key={label} value={String(index)}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <button type="button" aria-pressed={value.overdue} onClick={() => onChange({ ...value, overdue: !value.overdue })} className={`${control} ${value.overdue ? "border-destructive/40 bg-destructive/10 text-destructive" : "text-muted-foreground hover:bg-muted/60"}`}>Overdue only</button>
       </div>
     </div>

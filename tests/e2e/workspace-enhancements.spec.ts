@@ -79,8 +79,10 @@ for (const mobile of [false, true]) {
     const search = page.getByRole("textbox", { name: "Search tasks", exact: true });
     await expect(search).toBeVisible({ timeout: 30_000 });
     await search.fill("cobalt");
-    await page.getByRole("combobox", { name: "Filter by tag", exact: true }).selectOption("Work");
-    await page.getByRole("combobox", { name: "Filter by priority", exact: true }).selectOption("3");
+    await page.getByRole("combobox", { name: "Filter by tag", exact: true }).click();
+    await page.getByRole("option", { name: "#Work", exact: true }).click();
+    await page.getByRole("combobox", { name: "Filter by priority", exact: true }).click();
+    await page.getByRole("option", { name: "High", exact: true }).click();
     await page.getByRole("button", { name: "Overdue only", exact: true }).click();
     await expect(page.getByRole("button", { name: "Overdue only", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Open Gather approval", exact: true })).toBeVisible();
@@ -94,7 +96,8 @@ for (const mobile of [false, true]) {
     await expect(page).toHaveURL(/task=search-child/);
     await page.getByRole("button", { name: "Close task details", exact: true }).click();
     await expect(search).toHaveValue("cobalt");
-    await page.getByRole("combobox", { name: "Filter by tag", exact: true }).selectOption("Personal");
+    await page.getByRole("combobox", { name: "Filter by tag", exact: true }).click();
+    await page.getByRole("option", { name: "#Personal", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "No tasks match these filters" })).toBeVisible();
     await page.getByRole("button", { name: "Clear filters", exact: true }).click();
     await expect(search).toHaveValue("");

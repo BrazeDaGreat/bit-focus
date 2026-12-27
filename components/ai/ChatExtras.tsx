@@ -10,6 +10,7 @@ import { descriptionText } from "@/lib/tasks";
 import type { ChatAttachment, ChatSource } from "@/lib/ai-conversations";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -177,7 +178,7 @@ export function SaveAnswerDialog({ text, title, onClose }: { text: string | null
     finally { setBusy(false); }
   };
   return <Dialog open={text !== null} onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent className="max-w-md"><DialogHeader><DialogTitle>Save answer to Notes</DialogTitle><DialogDescription>Create a page or append this answer to an existing page.</DialogDescription></DialogHeader>
-    <label className="text-sm">Destination<select value={target} disabled={busy} onChange={(e) => setTarget(e.target.value)} className="mt-2 block w-full rounded-md border bg-background p-2 text-sm"><option value="">New page</option>{notes.filter((n) => n.uid && !isTrashed(n) && !n.isTemplate && noteKind(n) === "note").map((n) => <option key={n.uid} value={n.uid}>{noteTitle(n)}</option>)}</select></label>
+    <div className="text-sm"><span id="save-answer-destination">Destination</span><Select value={target ? `note:${target}` : "new"} disabled={busy} onValueChange={(value) => setTarget(value === "new" ? "" : value.slice(5))}><SelectTrigger aria-labelledby="save-answer-destination" className="mt-2 w-full bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new">New page</SelectItem>{notes.filter((n) => n.uid && !isTrashed(n) && !n.isTemplate && noteKind(n) === "note").map((n) => <SelectItem key={n.uid} value={`note:${n.uid}`}>{noteTitle(n)}</SelectItem>)}</SelectContent></Select></div>
     {!target && <label className="text-sm">Page title<Input value={noteName} disabled={busy} onChange={(e) => setNoteName(e.target.value)} className="mt-2" /></label>}
     <Button disabled={busy} onClick={save}>{busy ? "Saving…" : target ? "Append answer" : "Create page"}</Button>
   </DialogContent></Dialog>;

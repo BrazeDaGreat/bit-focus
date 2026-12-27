@@ -10,6 +10,7 @@ import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker"
 
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 function Calendar({
   className,
@@ -48,7 +49,7 @@ function Calendar({
         ),
         month: cn("flex flex-col w-full gap-4", defaultClassNames.month),
         nav: cn(
-          "flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between",
+          "pointer-events-none flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between [&>button]:pointer-events-auto",
           defaultClassNames.nav
         ),
         button_previous: cn(
@@ -152,6 +153,18 @@ function Calendar({
             <ChevronDownIcon className={cn("size-4", className)} {...props} />
           )
         },
+        Dropdown: ({ options, value, onChange, disabled, "aria-label": label }) => (
+          <Select value={String(value)} disabled={disabled} onValueChange={(next) => {
+            onChange?.({ target: { value: next } } as React.ChangeEvent<HTMLSelectElement>)
+          }}>
+            <SelectTrigger aria-label={label} size="sm" className="h-8 gap-1 px-2 text-sm shadow-none">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="max-h-60">
+              {options?.map((option) => <SelectItem key={option.value} value={String(option.value)} disabled={option.disabled}>{option.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        ),
         DayButton: CalendarDayButton,
         WeekNumber: ({ children, ...props }) => {
           return (
