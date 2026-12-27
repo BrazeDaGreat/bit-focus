@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -29,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useTasks } from "@/hooks/useTasks";
+import { useConfig } from "@/hooks/useConfig";
 import { useProjects, type Project } from "@/hooks/useProjects";
 import { useFocus } from "@/hooks/useFocus";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
@@ -44,6 +46,7 @@ import { blockTimes, parseTaskInput, parsedToTaskFields } from "@/lib/task-parse
 import { minutesBetween } from "@/lib/timeblocks";
 import { ParsePreview } from "./ParsePreview";
 import { TaskSyntaxHelp } from "./TaskSyntaxHelp";
+import { TaskBrainDump } from "./TaskBrainDump";
 import { TaskRow } from "./TaskRow";
 import { TaskDetails } from "./TaskDetails";
 import {
@@ -112,6 +115,8 @@ export function TaskWorkspace({
   const [filters, setFilters] = useState(EMPTY_TASK_FILTERS);
   const filtering = hasTaskFilters(filters);
   const [quickTitle, setQuickTitle] = useState("");
+  const aiEnabled = useConfig((state) => state.featureToggles.aiChat);
+  const [dumpOpen, setDumpOpen] = useState(false);
   const [ignore, setIgnore] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [expandedTasks, setExpandedTasks] = useState<Set<number>>(new Set());
@@ -460,6 +465,20 @@ export function TaskWorkspace({
                         requestAnimationFrame(() => inputRef.current?.focus());
                       }}
                     />
+                    {aiEnabled && (
+                      <button
+                        type="button"
+                        aria-label="Brain dump"
+                        title="Turn a brain dump into tasks with AI"
+                        disabled={adding}
+                        onClick={() => setDumpOpen(true)}
+                        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <Sparkles className="size-4" aria-hidden />
+                        <span className="sm:hidden">AI</span>
+                        <span className="hidden sm:inline">Brain dump</span>
+                      </button>
+                    )}
                     <button
                       type="submit"
                       disabled={!parsed.title.trim() || adding}
@@ -531,6 +550,25 @@ export function TaskWorkspace({
           )}
         </main>
       </div>
+      {aiEnabled && !archived && !missingProject && (
+        <TaskBrainDump
+          key={scope}
+          open={dumpOpen}
+          initialText={quickTitle}
+          initialProjectId={typeof scope === "number" ? scope : null}
+          projects={projects}
+          onClose={() => setDumpOpen(false)}
+          onAdded={(destination, originalText) => {
+            setDumpOpen(false);
+            if (originalText === quickTitle) {
+              setQuickTitle("");
+              setIgnore([]);
+            }
+            if (scope !== "all" && scope !== destination) selectScope(destination);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+      )}
       <Sheet
         open={!!selectedTask}
         onOpenChange={(open) => {

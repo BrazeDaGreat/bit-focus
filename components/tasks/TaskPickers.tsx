@@ -42,7 +42,7 @@ export function ProjectPicker({
   projects,
   onChange,
 }: {
-  value: number | null;
+  value: number | null | undefined;
   projects: Project[];
   onChange: (projectId: number | null) => void;
 }) {
@@ -92,7 +92,7 @@ export function ProjectPicker({
             !current && "text-muted-foreground",
           )}
         >
-          {current?.title ?? "No project"}
+          {current?.title ?? (value === null ? "No project" : "Choose project")}
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>

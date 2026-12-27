@@ -1,6 +1,6 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
+import { CircleHelp } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PARSE_EXAMPLES } from "@/lib/task-parse";
 
@@ -9,7 +9,7 @@ export function TaskSyntaxHelp({ onInsert }: { onInsert?: (example: string) => v
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" aria-label="Quick add syntax" title="Quick add syntax" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-background data-[state=open]:shadow-xs">
-          <Sparkles className="size-4" aria-hidden="true" />
+          <CircleHelp className="size-4" aria-hidden="true" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Quick add syntax" className="w-[min(22rem,calc(100vw-2rem))] rounded-2xl bg-popover p-4 shadow-xs motion-reduce:animate-none">

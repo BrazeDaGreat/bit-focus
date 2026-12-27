@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Input } from "@/components/ui/input";
 import { Sparkles, Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatModelName } from "@/lib/ai-models";
 import { CONTEXT_SOURCES, buildContextBlock, estimateTokens, type ContextInput, type ContextSourceId } from "@/lib/ai-context";
 
 // ── Composer controls ─────────────────────────────────────────────────────────
@@ -125,7 +126,8 @@ export function ModelPicker({
       ? models.filter(
           (m) =>
             m.id.toLowerCase().includes(term) ||
-            m.name.toLowerCase().includes(term)
+            m.name.toLowerCase().includes(term) ||
+            formatModelName(m.id).toLowerCase().includes(term)
         )
       : models;
   }, [models, query]);
@@ -137,7 +139,7 @@ export function ModelPicker({
           className="flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           title="Model for this chat"
         >
-          <span className="max-w-40 truncate font-mono">{value}</span>
+          <span className="max-w-40 truncate" title={value}>{formatModelName(value)}</span>
           <ChevronDown className="size-2.5" />
         </button>
       </PopoverTrigger>
@@ -157,18 +159,19 @@ export function ModelPicker({
             filtered.map((model) => (
               <button
                 key={model.id}
+                title={model.id}
                 onClick={() => {
                   onChange(model.id);
                   setOpen(false);
                 }}
                 className={cn(
-                  "shrink-0 truncate rounded-lg px-2 py-2 text-left font-mono text-xs leading-5 transition-colors",
+                  "shrink-0 truncate rounded-lg px-2 py-2 text-left text-xs leading-5 transition-colors",
                   model.id === value
                     ? "bg-primary/12 text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 )}
               >
-                {model.id}
+                {formatModelName(model.id)}
               </button>
             ))
           )}

@@ -13,7 +13,7 @@ import { liveQuery } from "dexie";
 import { Bold, Italic, List, ListTodo, Link as LinkIcon, Paperclip, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import db from "@/lib/db";
-import type { Task } from "@/lib/tasks";
+import { plainTaskNotesHTML, type Task } from "@/lib/tasks";
 import type { TaskAttachmentsState } from "@/hooks/useAttachments";
 import { cn } from "@/lib/utils";
 import { createTaskNotesDraft } from "@/lib/task-notes-drafts";
@@ -87,8 +87,7 @@ const AttachmentImage = Image.extend({
 /** Legacy descriptions are literal text, including angle brackets and newlines. */
 export function taskNotesHTML(description: string) {
   if (description.trimStart().startsWith("<")) return description;
-  const escaped = description.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return escaped.split(/\r?\n/).map((line) => `<p>${line}</p>`).join("");
+  return plainTaskNotesHTML(description);
 }
 
 interface TaskNotesEditorProps {

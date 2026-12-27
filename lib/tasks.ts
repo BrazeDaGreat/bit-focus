@@ -74,6 +74,12 @@ export function subtaskProgress(tasks: Task[], parentId: number) {
   return { done: children.filter((task) => !!task.completedAt).length, total: children.length };
 }
 
+/** Escape plain text (including AI output) before passing it to the rich text editor. */
+export function plainTaskNotesHTML(text: string) {
+  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return escaped.split(/\r?\n/).map((line) => `<p>${line}</p>`).join("");
+}
+
 /** Plain text for search, previews and AI; works without a browser during SSR. */
 export function descriptionText(html: string) {
   if (!html.trimStart().startsWith("<")) return html;

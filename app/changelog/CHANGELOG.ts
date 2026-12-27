@@ -3,6 +3,9 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
+## \`v0.26.2-beta\` (2026-12-27) — Brain Dump
+- Added: Brain dump in Projects turns a rough task list into drafts using your existing AI configuration. It extracts task details into Notes, deadlines and time estimates, and can group tasks across multiple projects. Review and edit drafts, assign unmatched projects, or skip tasks before adding the batch.
+
 ## \`v0.26.1-beta\` (2026-12-20) — Multitask & Tag Filters
 - Added: Select tags in Focus history (Details) to show only their time in the bar and pie charts. Select more than one to compare them, and select a tag again to remove it. When no tag is selected, or Show all is pressed, every tag is shown again. Total and Daily average follow the selection.
 - Added: Multitask on the Focus page. While focus is on the clock, choose Multitask under the session actions and pick a second tag. When the session ends, the time from that moment is saved under both tags, as two sessions. The second tag earns no extra gems and is removed when the session finishes, resets or is replaced. Select the second tag to change it, or × to stop multitasking.

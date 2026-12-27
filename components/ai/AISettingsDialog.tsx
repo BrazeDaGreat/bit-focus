@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Eye, EyeOff, RefreshCw, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAIChat } from "@/hooks/useAIChat";
-import { DEFAULT_BASE_URL, DEFAULT_MODEL_ID, ENDPOINT_PRESETS, findPresetForUrl, isLocalEndpoint } from "@/lib/ai-models";
+import { DEFAULT_BASE_URL, DEFAULT_MODEL_ID, ENDPOINT_PRESETS, findPresetForUrl, formatModelName, isLocalEndpoint } from "@/lib/ai-models";
 import { buildContext, type ContextInput } from "@/lib/ai-context";
 import { toast } from "sonner";
 import { DEFAULT_CONTEXT } from "./chat-shared";
@@ -103,7 +103,7 @@ export function SettingsDialog({
   const filteredModels = useMemo(() => {
     const term = modelQuery.trim().toLowerCase();
     return term
-      ? models.filter((m) => m.id.toLowerCase().includes(term))
+      ? models.filter((m) => m.id.toLowerCase().includes(term) || m.name.toLowerCase().includes(term) || formatModelName(m.id).toLowerCase().includes(term))
       : models;
   }, [models, modelQuery]);
 
@@ -247,15 +247,16 @@ export function SettingsDialog({
                   filteredModels.map((model) => (
                     <button
                       key={model.id}
+                      title={model.id}
                       onClick={() => setDefaultModelId(model.id)}
                       className={cn(
-                        "shrink-0 truncate rounded-lg px-2 py-2 text-left font-mono text-xs leading-5 transition-colors",
+                        "shrink-0 truncate rounded-lg px-2 py-2 text-left text-xs leading-5 transition-colors",
                         defaultModelId === model.id
                           ? "bg-primary/12 text-foreground"
                           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                       )}
                     >
-                      {model.id}
+                      {formatModelName(model.id)}
                     </button>
                   ))
                 )}

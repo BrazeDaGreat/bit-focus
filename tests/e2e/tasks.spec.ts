@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function seedWorkspace(page: Page) {
+async function seedWorkspace(page: Page, withAI = false) {
   await page.goto("/projects");
   await page.waitForFunction(async () =>
     (await indexedDB.databases()).some(
@@ -10,7 +10,7 @@ async function seedWorkspace(page: Page) {
   await expect(
     page.getByRole("button", { name: "Begin setup", exact: true }),
   ).toBeVisible();
-  await page.evaluate(async () => {
+  await page.evaluate(async (withAI) => {
     localStorage.setItem(
       "tag-storage",
       JSON.stringify({
@@ -33,6 +33,7 @@ async function seedWorkspace(page: Page) {
     const due = new Date(now);
     due.setHours(0, 0, 0, 0);
     const stores = [
+      "ai_config",
       "configuration",
       "projects",
       "milestones",
@@ -42,6 +43,16 @@ async function seedWorkspace(page: Page) {
       "timeblocks",
     ];
     const tx = db.transaction(stores, "readwrite");
+    if (withAI) tx.objectStore("ai_config").put({
+      key: "default", baseUrl: "https://example.com/v1", apiKey: "test",
+      defaultModelId: "test-model", customPrompt: "", customContextEnabled: false,
+    });
+    if (withAI) ["University", "Lumunate"].forEach((title, index) => {
+      tx.objectStore("projects").put({
+        id: index + 2, uid: title, title, status: "Active", notes: "", version: "",
+        quickLinks: [], createdAt: now, updatedAt: now,
+      });
+    });
     tx.objectStore("configuration").put({
       name: "Task tester",
       uid: "test-profile",
@@ -124,7 +135,7 @@ async function seedWorkspace(page: Page) {
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-  });
+  }, withAI);
   await page.goto("/projects?project=all");
   await expect(
     page.getByRole("banner").getByRole("heading", { name: "Projects", exact: true }),
@@ -133,6 +144,139 @@ async function seedWorkspace(page: Page) {
     page.getByText("Review copy", { exact: true }).first(),
   ).toBeVisible();
 }
+
+test("brain dump reviews, edits and saves only selected tasks in the current project", async ({ page }) => {
+  await page.route("**/api/models", (route) => route.fulfill({ json: { models: [{ id: "test-model" }] } }));
+  const requests: Record<string, unknown>[] = [];
+  await page.route("**/api/task-drafts", (route) => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1)
+      return route.fulfill({ status: 502, json: { error: "Try again." } });
+    return route.fulfill({ json: { tasks: [
+      { title: "Send quote", notes: "Include VAT", day: "2027-04-21", time: "14:30" },
+      { title: "Skip this" },
+      { title: "Call Noor", notes: "Ask for logo" },
+    ] } });
+  });
+  await seedWorkspace(page, true);
+  await page.goto("/projects?project=1");
+  const source = "send quote and call Noor";
+  await page.getByLabel("New task title").fill(source);
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Brain dump text")).toHaveValue(source);
+  await expect(dialog.getByLabel("Task project")).toHaveText("Website");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Try again.");
+  await expect(dialog.getByLabel("Brain dump text")).toHaveValue(source);
+  await dialog.getByLabel("Brain dump text").press("Control+Enter");
+  await expect(dialog.getByLabel("Task 1 notes")).toHaveValue("Include VAT");
+  expect(requests[1]).toEqual({ baseUrl: "https://example.com/v1", apiKey: "test", modelId: "test-model", text: source, today: expect.any(String) });
+  await dialog.getByLabel("Task 1 title").fill("Send revised quote");
+  await dialog.getByLabel("Task 1 notes").fill("<header> & VAT");
+  await dialog.getByLabel("Include task 2").click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  await expect(dialog.getByLabel("Task 1 title")).toHaveValue("Send revised quote");
+  await expect(dialog.getByLabel("Task 1 time")).toHaveValue("14:30");
+  await dialog.getByRole("button", { name: "Add deadline to task 3" }).click();
+  await dialog.getByLabel("Task 3 deadline").fill("2027-05-20");
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await dialog.getByRole("button", { name: "Review tasks" }).click();
+  await expect(dialog.getByLabel("Task 3 deadline")).toHaveValue("2027-05-20");
+  expect(requests).toHaveLength(2);
+  await page.screenshot({ path: "test-results/brain-dump.png", animations: "disabled" });
+  await dialog.getByRole("button", { name: "Add 2 tasks" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("New task title")).toHaveValue("");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Open Call Noor", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Skip this" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open Send revised quote", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Task notes", exact: true })).toHaveText("<header> & VAT");
+});
+
+test("brain dump saves project headings, shorthand deadlines and estimates in one batch", async ({ page }) => {
+  await page.route("**/api/models", (route) => route.fulfill({ json: { models: [] } }));
+  await page.route("**/api/task-drafts", (route) => route.fulfill({ json: { tasks: [
+    { project: "University", title: "Do X", day: "tmr", estimateMinutes: 180 },
+    { project: "university", title: "Do Y", day: "25th" },
+    { project: "Lumunate", title: "Do Z", day: "tomorrow", estimateMinutes: 60 },
+  ] } }));
+  await seedWorkspace(page, true);
+  await page.goto("/projects?project=2");
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Brain dump text").fill("University:\n- DO X (tmr) will take around 3h\n- Do Y (25th)\n\nLumunate:\n- Do Z tmr around 1h");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+  await expect(dialog.getByLabel("Task project")).toHaveText(["University", "Lumunate"]);
+  await expect(dialog.getByLabel("Task 1 estimate")).toHaveValue("3h");
+  await expect(dialog.getByLabel("Task 3 estimate")).toHaveValue("1h");
+  await expect(dialog.getByLabel("Task 2 deadline")).toHaveValue(/-25$/);
+  await page.screenshot({ path: "test-results/brain-dump-projects.png", animations: "disabled" });
+  await dialog.getByRole("button", { name: "Add 3 tasks" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks" })).toBeVisible();
+  const saved = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("BitFocusDB");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const request = db.transaction("task_items").objectStore("task_items").getAll();
+    const rows = await new Promise<Array<{ title: string; projectId: number; estimateMinutes: number; dueDay: string }>>((resolve) => {
+      request.onsuccess = () => resolve(request.result);
+    });
+    db.close();
+    return rows.filter((row) => row.title.startsWith("Do ")).map((row) => [row.title, row.projectId, row.estimateMinutes, row.dueDay]);
+  });
+  expect(saved).toEqual([
+    ["Do X", 2, 180, expect.any(String)], ["Do Y", 2, 0, expect.stringMatching(/-25$/)], ["Do Z", 3, 60, saved[0][3]],
+  ]);
+});
+
+test("brain dump requires a choice for unmatched headings and keeps unheaded tasks in the default project", async ({ page }) => {
+  await page.route("**/api/models", (route) => route.fulfill({ json: { models: [] } }));
+  await page.route("**/api/task-drafts", (route) => route.fulfill({ json: { tasks: [
+    { title: "Check links" }, { project: "Uni", title: "Read paper" },
+  ] } }));
+  await seedWorkspace(page, true);
+  await page.goto("/projects?project=1");
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Brain dump text").fill("Check links\nUni:\nRead paper");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+  const save = dialog.getByRole("button", { name: "Add 2 tasks" });
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByLabel("Task project")).toHaveText(["Website", "Choose project"]);
+  await dialog.getByRole("region", { name: "Uni", exact: true }).getByLabel("Task project").click();
+  await page.getByRole("menuitemradio", { name: "University" }).click();
+  await dialog.getByLabel("Task 2 estimate").fill("1h 30m");
+  await expect(dialog.getByLabel("Task project")).toHaveText(["Website", "University"]);
+  await save.click();
+  await expect(page.getByRole("heading", { name: "All tasks" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Read paper", exact: true })).toBeVisible();
+});
+
+test("mobile brain dump keeps the action visible for dozens of tasks", async ({ page }) => {
+  await page.route("**/api/models", (route) => route.fulfill({ json: { models: [] } }));
+  await page.route("**/api/task-drafts", (route) => route.fulfill({ json: {
+    tasks: Array.from({ length: 35 }, (_, i) => ({ title: `Write section ${i + 1}`, notes: "Use the latest figures from the report." })),
+  } }));
+  await seedWorkspace(page, true);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Brain dump text").fill("write all the sections");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+  const save = dialog.getByRole("button", { name: "Add 35 tasks" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await dialog.getByLabel("Task 35 title").scrollIntoViewIfNeeded();
+  await expect(dialog.getByLabel("Task 35 title")).toBeInViewport();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "test-results/brain-dump-mobile.png", animations: "disabled" });
+  await save.click();
+  await expect(page.getByRole("button", { name: "Open Write section 35", exact: true })).toBeVisible();
+});
 
 test("desktop task flow, migration, focus, calendar, and weekly review", async ({
   page,

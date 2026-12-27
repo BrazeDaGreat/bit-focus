@@ -19,6 +19,25 @@ export interface EndpointPreset {
 export const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 export const DEFAULT_MODEL_ID = "llama-3.3-70b-versatile";
 
+/** Turn an API model ID into a readable label without changing the ID itself. */
+export function formatModelName(id: string): string {
+  return id.split("/").map((part) => {
+    const tokens = part.replace(/[_:]+/g, "-").split("-").filter(Boolean);
+    if (tokens[0]?.toLowerCase() === "claude") {
+      const version = tokens.findIndex((token, index) => index > 0 && /^\d+$/.test(token));
+      if (version !== -1 && /^\d$/.test(tokens[version + 1] ?? "")) {
+        tokens.splice(version, 2, `${tokens[version]}.${tokens[version + 1]}`);
+      }
+    }
+    return tokens.map((token) => {
+      if (/^gpt$/i.test(token)) return "GPT";
+      if (/^(?:\d+|[a-z]\d+)b$/i.test(token)) return token.toUpperCase();
+      if (/^\d/.test(token)) return token;
+      return token.charAt(0).toUpperCase() + token.slice(1);
+    }).join(" ").replace(/^GPT (\d)/, "GPT-$1");
+  }).join(" / ");
+}
+
 export const ENDPOINT_PRESETS: EndpointPreset[] = [
   {
     id: "groq",
