@@ -6,8 +6,8 @@
  * A compact soundscape panel for the sidebar. Each ambience is an icon toggle;
  * enabling one starts a looping track and unfurls its volume bar to the right —
  * the bar grows in length as it appears, the panel's signature motion. State
- * lives in {@link useAmbience}; this component owns the audio elements and keeps
- * them in sync with that store.
+ * lives in {@link useAmbience}; {@link AmbienceAudio} plays it, so sounds go on
+ * when the controls are not on screen.
  */
 
 import { useEffect, useRef, type JSX } from "react";
@@ -16,12 +16,10 @@ import { AMBIENCES } from "@/lib/ambiences";
 import { useAmbience } from "@/hooks/useAmbience";
 import { cn } from "@/lib/utils";
 
-export function AmbienceMixer(): JSX.Element {
+/** Plays the mix. Mounted once by AppShell; owns the audio elements. */
+export function AmbienceAudio(): null {
   const tracks = useAmbience((s) => s.tracks);
   const isPaused = useAmbience((s) => s.isPaused);
-  const togglePlayback = useAmbience((s) => s.togglePlayback);
-  const toggle = useAmbience((s) => s.toggle);
-  const setVolume = useAmbience((s) => s.setVolume);
 
   // One <audio> per track, created lazily and reused across renders.
   const audioRefs = useRef<Record<string, HTMLAudioElement>>({});
@@ -59,6 +57,16 @@ export function AmbienceMixer(): JSX.Element {
       }
     };
   }, []);
+
+  return null;
+}
+
+export function AmbienceMixer(): JSX.Element {
+  const tracks = useAmbience((s) => s.tracks);
+  const isPaused = useAmbience((s) => s.isPaused);
+  const togglePlayback = useAmbience((s) => s.togglePlayback);
+  const toggle = useAmbience((s) => s.toggle);
+  const setVolume = useAmbience((s) => s.setVolume);
 
   const activeCount = Object.values(tracks).filter((t) => t.enabled).length;
 

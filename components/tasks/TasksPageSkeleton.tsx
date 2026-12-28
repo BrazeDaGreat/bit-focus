@@ -1,11 +1,11 @@
 import MobileTasksSkeleton from "@/components/mobile/MobileTasksSkeleton";
-import PhoneSwitch from "@/components/mobile/PhoneSwitch";
+import ScreenSwitch from "@/components/ScreenSwitch";
 import { TaskWorkspaceSkeleton } from "./TaskWorkspaceSkeleton";
 
 export function TasksPageSkeleton() {
   return (
-    <PhoneSwitch phone={<MobileTasksSkeleton />}>
+    <ScreenSwitch phone={<MobileTasksSkeleton />}>
       <TaskWorkspaceSkeleton />
-    </PhoneSwitch>
+    </ScreenSwitch>
   );
 }

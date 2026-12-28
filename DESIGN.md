@@ -188,8 +188,8 @@ larger screens, and that is fine.
 
 - Three tabs: Timer (the start page), Tasks, More. More is a plain list. Do not add a tab.
 - Phone screens are their own components in `components/mobile/`, never the desktop tree
-  with more breakpoints. `useIsPhone()` chooses once hydrated; `PhoneSwitch`, `phone:` and
-  `desk:` cover the first paint. A phone on its side is still a phone (`wide:`).
+  with more breakpoints. `useScreen()` chooses once hydrated; `ScreenSwitch` and `phone:`
+  cover the first paint. A phone on its side is still a phone (`wide:`).
 - No toolbar. Tabs title themselves; pages under More get a back button and a name.
   Offline and failed sync appear as one line in words at the top.
 - Main actions sit at the bottom, in thumb reach. Toasts therefore come from the top, and
@@ -218,6 +218,51 @@ larger screens, and that is fine.
 - What a tap on this screen changes opens in a drawer over it (task, Pomodoro lengths),
   never on another page.
 - Before adding a control here, find what it replaces. Otherwise it belongs in Settings.
+
+---
+
+## Tablets
+
+A tablet stands on the desk beside the work, or lies across two hands. It is the phone's
+calm with room to see what comes next: the timer and the task list share a screen, lists
+open beside what they list, and everything is sized for a finger. Nothing depends on hover.
+
+**Structure**
+
+- `useScreen()` answers phone, tablet or desk; `ScreenSwitch` covers the first paint. In
+  CSS, `phone:`, `tablet:` and `desk:` never overlap, and `touch:` is phone or tablet. A
+  tablet is any larger touch screen, or a window from 768px that is narrower than 1024px.
+- Navigation sits where the hands are: a bar along the bottom upright, a rail down the left
+  sideways. Timer, Tasks, Calendar, Notes, Stats, More. It takes its space from the page and
+  never covers it, so a page may simply fill the height it is given.
+- Lay out with `portrait:` and `landscape:`, not width breakpoints: `lg:` is true on some
+  tablets and false on others. Two panes sideways, stacked upright (or the second pane as a
+  sheet from the right).
+- Screens that need a different shape are components in `components/tablet/`. Pages whose
+  shape already works keep one tree and add `tablet:` or `touch:` sizes.
+- No toolbar. Tabs title themselves; pages under More get a back button and a name. What the
+  desktop keeps in its top bar and sidebar is under More, or on the timer.
+
+**Size**
+
+| Thing | Tablet |
+| --- | --- |
+| Touch target | at least 44px, 48px for anything used often |
+| Primary action | `h-[4.5rem] rounded-2xl text-xl`, one per screen |
+| Row | `min-h-14` to `min-h-16`, `rounded-xl` or `rounded-2xl` |
+| Screen title | `text-3xl font-semibold tracking-tight` |
+| Body, controls, inputs | `text-base` or larger |
+| Secondary | `text-sm` in sentence case; nothing smaller except inside charts and calendar blocks |
+| Page gutter | `px-5`, `pt-5` |
+
+The primitives in `components/ui/` grow by themselves on tablets; check before adding sizes.
+
+**The timer screen**
+
+- The clock lives in one large panel that fills from the bottom in the phase colour: the
+  phone's level, now a tank. No ring. The task list sits beside it (or under it, upright)
+  outside the panel.
+- While focus runs, everything but the panel recedes to `opacity-40`, still tappable.
 
 ---
 

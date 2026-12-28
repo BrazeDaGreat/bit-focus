@@ -19,7 +19,7 @@ import { ChevronDown, Maximize, Pause, Play, SkipForward, Square } from "lucide-
 import { MobileDrawer } from "@/components/ui/mobile-drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cyclePosition, phaseLabel, usePomoStatus, type TimerMode } from "@/hooks/PomoContext";
-import { useIsPhone } from "@/hooks/useIsPhone";
+import { useScreen } from "@/hooks/useScreen";
 import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { useTimerResume } from "@/hooks/useTimerResume";
@@ -51,11 +51,11 @@ const MODES: { mode: TimerMode; label: string }[] = [
 export default function MobileTimer(): JSX.Element {
   // The saved timer is restored in an effect. On the first load, wait for it
   // rather than flash an empty clock in the wrong mode.
-  const isPhone = useIsPhone();
-  const [restored, setRestored] = useState(isPhone !== null);
+  const screen = useScreen();
+  const [restored, setRestored] = useState(screen !== null);
   useEffect(() => setRestored(true), []);
 
-  return isPhone === null || !restored ? <MobileTimerSkeleton /> : <TimerScreen />;
+  return screen === null || !restored ? <MobileTimerSkeleton /> : <TimerScreen />;
 }
 
 function TimerScreen(): JSX.Element {

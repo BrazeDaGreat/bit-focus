@@ -1,11 +1,11 @@
 /**
- * Phone Header
+ * Touch Header
  *
- * Almost nothing: Timer, Tasks and More title themselves, so they get only the
- * status-bar gap. Pages reached from More get a way back and their name. Being
+ * Almost nothing: tabs title themselves, so they get only the status-bar gap.
+ * Pages reached from More get a way back and their name. Being
  * offline, or sync failing, adds one line in words under either.
  *
- * @fileoverview Top of every phone screen
+ * @fileoverview Top of every phone and tablet screen
  */
 
 "use client";
@@ -17,18 +17,21 @@ import { ChevronLeft, CloudAlert, WifiOff } from "lucide-react";
 import { useOnline } from "@/components/OfflineIndicator";
 import { useAuth } from "@/hooks/useAuth";
 import { useSync } from "@/hooks/useSync";
-import { MORE_APP, MORE_PAGES, isTasksPath, isTimerPath } from "./nav";
+import { useScreen } from "@/hooks/useScreen";
+import { MORE_APP, MORE_PAGES, isTasksPath, isTimerPath, tabletTabOf } from "./nav";
 
-export default function PhoneHeader(): JSX.Element {
+export default function TouchHeader(): JSX.Element {
   const pathname = usePathname();
-  const isTab = isTimerPath(pathname) || isTasksPath(pathname) || pathname === "/more";
+  const isTablet = useScreen() === "tablet";
+  const isTab =
+    isTimerPath(pathname) || isTasksPath(pathname) || pathname === "/more" || (isTablet && tabletTabOf(pathname) !== "/more");
   const page = [...MORE_PAGES, ...MORE_APP].find((item) => pathname === item.url || pathname.startsWith(`${item.url}/`));
 
   return (
     <div className="sticky top-0 z-20 shrink-0 bg-background">
       <div className="h-[env(safe-area-inset-top)]" aria-hidden="true" />
       {!isTab && (
-        <header className="flex h-14 items-center gap-1 pr-4 pl-1 wide:h-12">
+        <header className="flex h-14 items-center gap-1 pr-4 pl-1 wide:h-12 tablet:h-16 tablet:px-3">
           <Link
             href="/more"
             aria-label="Back to More"
@@ -36,15 +39,15 @@ export default function PhoneHeader(): JSX.Element {
           >
             <ChevronLeft className="size-6" aria-hidden="true" />
           </Link>
-          <h1 className="truncate text-xl font-semibold tracking-tight">{page?.title ?? "BIT Focus"}</h1>
+          <h1 className="truncate text-xl font-semibold tracking-tight tablet:text-2xl">{page?.title ?? "BIT Focus"}</h1>
         </header>
       )}
-      <PhoneStatus />
+      <ConnectionStatus isTablet={isTablet} />
     </div>
   );
 }
 
-function PhoneStatus(): JSX.Element | null {
+function ConnectionStatus({ isTablet }: { isTablet: boolean }): JSX.Element | null {
   const online = useOnline();
   const signedIn = useAuth((s) => s.user !== null);
   const syncFailed = useSync((s) => s.status === "error");
@@ -53,7 +56,7 @@ function PhoneStatus(): JSX.Element | null {
     return (
       <p role="status" className="flex min-h-9 items-center justify-center gap-2 bg-muted/60 px-4 text-sm text-muted-foreground">
         <WifiOff className="size-4 shrink-0" aria-hidden="true" />
-        Offline. Everything saves on this phone.
+        Offline. Everything saves on this {isTablet ? "device" : "phone"}.
       </p>
     );
   }

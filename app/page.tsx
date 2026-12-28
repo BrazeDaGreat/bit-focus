@@ -14,15 +14,15 @@ import type { JSX } from "react";
 import GreetingHeader from "@/components/dashboard/GreetingHeader";
 import Dashboard from "@/components/dashboard/Dashboard";
 import MobileTimer from "@/components/mobile/MobileTimer";
-import PhoneSwitch from "@/components/mobile/PhoneSwitch";
+import ScreenSwitch from "@/components/ScreenSwitch";
 
 export default function HomePage(): JSX.Element {
   return (
-    <PhoneSwitch phone={<MobileTimer />}>
+    <ScreenSwitch phone={<MobileTimer />}>
       <div className="mx-auto w-full max-w-screen-xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
         <GreetingHeader />
         <Dashboard />
       </div>
-    </PhoneSwitch>
+    </ScreenSwitch>
   );
 }

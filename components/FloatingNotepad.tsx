@@ -187,9 +187,10 @@ function useVisualViewport(enabled: boolean) {
  * Maintains all mathematical computation features while providing flexible positioning.
  *
  * @component
+ * @param props.hideTrigger - Leave out the button; something else opens it
  * @returns {JSX.Element} Complete floating notepad interface
  */
-export default function FloatingNotepad(): JSX.Element {
+export default function FloatingNotepad({ hideTrigger = false }: { hideTrigger?: boolean }): JSX.Element {
   const content = useNotepad((s) => s.content);
   const setContent = useNotepad((s) => s.setContent);
   const clearContent = useNotepad((s) => s.clearContent);
@@ -807,18 +808,20 @@ export default function FloatingNotepad(): JSX.Element {
   return (
     <>
       {/* Top Bar Button */}
-      <Button
-        ref={triggerRef}
-        size="icon"
-        variant="outline"
-        onClick={() => (isOpen ? closeNotepad() : setIsOpen(true))}
-        className={cn("rounded-lg", isOpen && "text-primary")}
-        aria-label={isOpen ? "Close notepad" : "Open notepad"}
-        aria-pressed={isOpen}
-        title="Notepad"
-      >
-        <FaStickyNote />
-      </Button>
+      {!hideTrigger && (
+        <Button
+          ref={triggerRef}
+          size="icon"
+          variant="outline"
+          onClick={() => (isOpen ? closeNotepad() : setIsOpen(true))}
+          className={cn("rounded-lg", isOpen && "text-primary")}
+          aria-label={isOpen ? "Close notepad" : "Open notepad"}
+          aria-pressed={isOpen}
+          title="Notepad"
+        >
+          <FaStickyNote />
+        </Button>
+      )}
 
       {/* Floating Window, rendered outside the Top Bar */}
       {mounted && isOpen && createPortal(notepadWindow, document.body)}

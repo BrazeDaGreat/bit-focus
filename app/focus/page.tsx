@@ -70,7 +70,7 @@ import MultitaskRow from "./Multitask";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { useIsPhone } from "@/hooks/useIsPhone";
+import { useScreen } from "@/hooks/useScreen";
 import MobileTimer from "@/components/mobile/MobileTimer";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -117,7 +117,7 @@ const SESSION_ACTION_BUTTON =
 // ── Focus Page ─────────────────────────────────────────────────────────────────
 
 export default function Focus(): JSX.Element {
-  return useIsPhone() ? <MobileTimer /> : <FocusStage />;
+  return useScreen() === "phone" ? <MobileTimer /> : <FocusStage />;
 }
 
 function FocusStage(): JSX.Element {

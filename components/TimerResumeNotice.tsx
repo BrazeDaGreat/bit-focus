@@ -5,7 +5,7 @@
  * carry on. The time away is never counted. The toast leaves on its own once
  * the timer is started, reset or replaced from anywhere else.
  *
- * On a phone's timer screen there is no toast: the big button already says
+ * On the phone and tablet timer screens there is no toast: the big button already says
  * Resume, and the screen explains the pause above it.
  *
  * @fileoverview Toast offering to resume a timer paused by a page close
@@ -19,7 +19,7 @@ import { toast } from "sonner";
 import { IoIosTimer } from "react-icons/io";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import { useTimerResume } from "@/hooks/useTimerResume";
-import { useIsPhone } from "@/hooks/useIsPhone";
+import { useScreen } from "@/hooks/useScreen";
 import { isTimerPath } from "@/components/mobile/nav";
 import { humanMinutes } from "@/lib/timerRing";
 
@@ -33,9 +33,9 @@ export default function TimerResumeNotice(): null {
   const clear = useTimerResume((s) => s.clear);
   const { state, start } = usePomoStatus();
   const waiting = !state.isRunning && state.hasElapsed;
-  const isPhone = useIsPhone();
+  const screen = useScreen();
   const pathname = usePathname();
-  const quiet = isPhone === null || (isPhone && isTimerPath(pathname));
+  const quiet = screen === null || (screen !== "desk" && isTimerPath(pathname));
 
   useEffect(() => {
     if (awaySeconds === null) return;

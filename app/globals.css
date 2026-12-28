@@ -6,8 +6,11 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Which shell is on screen. `phone` is a narrow window or a phone on its side;
- * `desk` is everything else. Same rule as hooks/useIsPhone.ts, which decides
+ * Which shell is on screen; exactly one of `phone`, `tablet` and `desk` applies.
+ * `phone` is a narrow window or a phone on its side, `desk` a wide window used
+ * with a mouse, and `tablet` everything between: any larger touch screen, and
+ * windows too narrow for the desktop layout. `touch` is phone or tablet, for
+ * controls sized for a finger. Same rules as hooks/useScreen.ts, which decides
  * once JavaScript runs; these cover the server-rendered first paint. `wide` is
  * a phone held sideways, inside phone components only.
  */
@@ -16,8 +19,18 @@
     @slot;
   }
 }
+@custom-variant touch {
+  @media (width < 64rem), (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant tablet {
+  @media ((width >= 48rem) and (height > 500px) and (pointer: coarse)), ((48rem <= width < 64rem) and (pointer: fine)), ((48rem <= width < 64rem) and (pointer: none)) {
+    @slot;
+  }
+}
 @custom-variant desk {
-  @media ((width >= 48rem) and (height > 500px)), ((width >= 48rem) and (pointer: fine)), ((width >= 48rem) and (pointer: none)) {
+  @media ((width >= 64rem) and (pointer: fine)), ((width >= 64rem) and (pointer: none)) {
     @slot;
   }
 }
@@ -63,9 +76,12 @@
   --sidebar-ring: oklch(0.709 0.01 56.259);
 }
 
-/* Height of the phone tab bar, without the safe area under it */
+/* The phone tab bar's height, the tablet's bar (upright) and its rail (sideways),
+   all without the safe area beside them */
 :root {
   --phone-tabs: 4rem;
+  --tablet-bar: 4.75rem;
+  --tablet-rail: 6rem;
 }
 @media (height <= 500px) and (orientation: landscape) {
   :root {
