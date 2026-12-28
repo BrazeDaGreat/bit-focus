@@ -69,6 +69,9 @@ interface HeaderProps {
   onView: (view: CalendarView) => void;
   viewOptions: ReactNode;
   rail: ReactNode;
+  /** An upright tablet's side panel, closed until asked for. */
+  railOpen: boolean;
+  onRailOpen: (open: boolean) => void;
 }
 function Divider() {
   return <span className="mx-1 hidden h-6 w-px bg-border sm:block" />;
@@ -81,6 +84,8 @@ export function CalendarHeader({
   onView,
   viewOptions,
   rail,
+  railOpen,
+  onRailOpen,
 }: HeaderProps) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-3 md:px-5">
@@ -104,6 +109,15 @@ export function CalendarHeader({
           </Popover.Portal>
         </Popover.Root>
       </div>
+      <button
+        type="button"
+        className={cn(QUIET, "hidden size-11 px-0 tablet:portrait:inline-flex", railOpen && "bg-muted/60")}
+        aria-label="Plan and review"
+        aria-pressed={railOpen}
+        onClick={() => onRailOpen(!railOpen)}
+      >
+        <PanelLeft className="size-5" />
+      </button>
       <button className={QUIET} onClick={() => onDate(0)} title="Go to today (T)" aria-keyshortcuts="T">
         Today
       </button>

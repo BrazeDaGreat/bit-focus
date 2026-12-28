@@ -33,7 +33,7 @@ import { usePomoStatus } from "@/hooks/PomoContext";
 import type { TimeBlock } from "@/lib/db";
 import { taskDeadline, type Task } from "@/lib/tasks";
 import { expandTimeblocks, type TimeblockOccurrence } from "@/lib/timeblocks";
-import { getTagColor } from "@/lib/utils";
+import { cn, getTagColor } from "@/lib/utils";
 import LoadError from "@/components/LoadError";
 import { saveFailed } from "@/lib/save-error";
 import {
@@ -114,6 +114,7 @@ function CalendarWorkspace() {
   const [displayReady, setDisplayReady] = useState(false);
   const [menu, setMenu] = useState<CalendarMenuTarget | null>(null);
   const [templatePanelOpen, setTemplatePanelOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const contextTarget = useRef<ContextTarget | null>(null);
   // Calendar treats render functions as component types. Changing this callback
   // would remount events and reset their measured label visibility.
@@ -604,18 +605,20 @@ function CalendarWorkspace() {
             setMenu({ target: { kind: "slot", day: date, time: null }, global: true, point: { x: bounds.left, y: bounds.bottom }, returnFocus: optionsButton.current });
           }}><SlidersHorizontal className="size-4" /></button>}
         rail={rail}
+        railOpen={railOpen}
+        onRailOpen={setRailOpen}
       />
       {blocksFailed && (
         <LoadError what="your time blocks" retry={useTimeblocks.getState().loadTimeblocks} className="mx-3 mb-2 shrink-0 md:mx-5" />
       )}
-      {/* The review rail says this on wider screens; phones keep the rail closed. */}
+      {/* The review rail says this on wider screens; phones and upright tablets keep it closed. */}
       {sessionsFailed && (
-        <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} className="mx-3 mb-2 shrink-0 md:hidden" />
+        <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} className={cn("mx-3 mb-2 shrink-0 md:hidden", !railOpen && "tablet:portrait:block")} />
       )}
       <div className="flex min-h-0 flex-1 gap-2">
         <aside
           aria-label="Plan and review"
-          className="hidden w-72 shrink-0 overflow-y-auto px-5 pb-6 pt-3 md:block"
+          className={cn("hidden w-72 shrink-0 overflow-y-auto px-5 pb-6 pt-3 md:block", !railOpen && "tablet:portrait:hidden")}
         >
           {rail}
         </aside>

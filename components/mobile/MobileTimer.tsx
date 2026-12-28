@@ -3,10 +3,12 @@
  *
  * The phone's home screen: a clock, what it is for, and one big button. The
  * mode switch is only there before a session, and ending one takes a pause
- * first, so while focus runs the only buttons are Pause and Full screen.
+ * first, so while focus runs the only main buttons are Pause and Full screen.
+ * Two icons flank the top: Details (focus history) and ambient sounds.
  *
- * Pomodoro lengths open in a drawer. Everything else the Focus page offers (goal,
- * multitask, extra time, music, history) stays on larger screens or in Settings.
+ * Pomodoro lengths, history and sounds open in drawers. Everything else the
+ * Focus page offers (goal, multitask, extra time, music) stays on larger screens
+ * or in Settings.
  *
  * @fileoverview Timer screen for phones
  */
@@ -15,11 +17,13 @@
 
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { ChevronDown, Maximize, Pause, Play, SkipForward, Square } from "lucide-react";
+import { AudioLines, ChartColumn, ChevronDown, Maximize, Pause, Play, SkipForward, Square } from "lucide-react";
 import { MobileDrawer } from "@/components/ui/mobile-drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cyclePosition, phaseLabel, usePomoStatus, type TimerMode } from "@/hooks/PomoContext";
 import { useScreen } from "@/hooks/useScreen";
+import { useAmbience } from "@/hooks/useAmbience";
+import { useFocus } from "@/hooks/useFocus";
 import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { useTimerResume } from "@/hooks/useTimerResume";
@@ -43,6 +47,15 @@ const PomodoroLengths = dynamic(loadLengths, {
   loading: () => <Skeleton aria-label="Loading lengths" className="h-80 rounded-xl animate-none motion-safe:animate-pulse" />,
 });
 
+const loadGraph = () => import("@/app/focus/Graph");
+const Graph = dynamic(loadGraph, {
+  ssr: false,
+  loading: () => <Skeleton aria-label="Loading focus history" className="h-96 rounded-xl animate-none motion-safe:animate-pulse" />,
+});
+
+const loadSounds = () => import("./AmbienceSheet");
+const AmbienceSheet = dynamic(loadSounds, { ssr: false });
+
 const MODES: { mode: TimerMode; label: string }[] = [
   { mode: "standard", label: "Standard" },
   { mode: "pomodoro", label: "Pomodoro" },
@@ -59,7 +72,7 @@ export default function MobileTimer(): JSX.Element {
 }
 
 function TimerScreen(): JSX.Element {
-  const { state, pause, reset, setMode } = usePomoStatus();
+  const { state, pause, reset } = usePomoStatus();
   const target = useFocusTarget();
   const { onBreak, onClock, inSession, begin } = target;
   const [fullScreen, setFullScreen] = useState(false);
@@ -70,45 +83,16 @@ function TimerScreen(): JSX.Element {
     void useProjects.getState().ensureLoaded();
   }, []);
 
-  // The app-wide Space shortcut starts a bare timer. Here it has to start what
-  // the screen shows, like the button does.
-  const beginRef = useRef(begin);
-  beginRef.current = begin;
-  useEffect(() => {
-    if (onClock) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== "Space" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, button, a, [contenteditable], [role=dialog]")) return;
-      event.preventDefault();
-      beginRef.current();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClock]);
+  useSpaceToBegin(begin, onClock);
 
   return (
     <div className={TIMER_SCREEN}>
-      <div className={TIMER_TOP}>
-        {onClock || onBreak ? (
-          <SessionState />
-        ) : (
-          <div role="group" aria-label="Timer mode" className="grid h-14 w-full grid-cols-2 gap-1 rounded-2xl bg-muted/60 p-1">
-            {MODES.map(({ mode, label }) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={state.mode === mode}
-                onClick={() => setMode(mode)}
-                className={cn(
-                  "touch-manipulation rounded-xl text-base transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary",
-                  state.mode === mode ? "bg-background font-semibold shadow-xs" : "font-medium text-muted-foreground"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className={cn(TIMER_TOP, "gap-2")}>
+        <DetailsButton />
+        <div className="flex min-w-0 flex-1 justify-center">
+          {onClock || onBreak ? <SessionState /> : <ModeSwitch />}
+        </div>
+        <SoundsButton />
       </div>
 
       <div className={TIMER_CLOCK}>
@@ -153,8 +137,102 @@ function TimerScreen(): JSX.Element {
   );
 }
 
+/** The app-wide Space shortcut starts a bare timer; here it starts what the screen shows. */
+export function useSpaceToBegin(begin: () => void, onClock: boolean): void {
+  const beginRef = useRef(begin);
+  beginRef.current = begin;
+  useEffect(() => {
+    if (onClock) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, button, a, [contenteditable], [role=dialog]")) return;
+      event.preventDefault();
+      beginRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClock]);
+}
+
+export function ModeSwitch(): JSX.Element {
+  const { state, setMode } = usePomoStatus();
+  return (
+    <div role="group" aria-label="Timer mode" className="grid h-14 w-full grid-cols-2 gap-1 rounded-2xl bg-muted/60 p-1">
+      {MODES.map(({ mode, label }) => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={state.mode === mode}
+          onClick={() => setMode(mode)}
+          className={cn(
+            "touch-manipulation rounded-xl text-base transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary",
+            state.mode === mode ? "bg-background font-semibold shadow-xs" : "font-medium text-muted-foreground"
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const TOP_BUTTON =
+  "grid size-14 shrink-0 touch-manipulation place-items-center rounded-2xl text-muted-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-primary";
+
+/** The desktop's Details: the focus history graph, over the timer. */
+function DetailsButton(): JSX.Element {
+  // Undefined until first opened; the drawer then stays mounted for its close animation.
+  const [open, setOpen] = useState<boolean>();
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Details"
+        title="Details"
+        aria-haspopup="dialog"
+        aria-expanded={!!open}
+        onPointerEnter={() => void loadGraph().catch(() => {})}
+        onClick={() => {
+          void useFocus.getState().ensureLoaded();
+          setOpen(true);
+        }}
+        className={TOP_BUTTON}
+      >
+        <ChartColumn className="size-6" aria-hidden="true" />
+      </button>
+      {open !== undefined && (
+        <MobileDrawer open={open} onOpenChange={setOpen} title="Focus history" contentClassName="max-h-[94dvh]" bodyClassName="px-3">
+          <Graph />
+        </MobileDrawer>
+      )}
+    </>
+  );
+}
+
+function SoundsButton(): JSX.Element {
+  const [open, setOpen] = useState<boolean>();
+  const playing = useAmbience((s) => !s.isPaused && Object.values(s.tracks).some((track) => track.enabled));
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={playing ? "Ambient sounds, playing" : "Ambient sounds"}
+        title="Ambient sounds"
+        aria-haspopup="dialog"
+        aria-expanded={!!open}
+        onPointerEnter={() => void loadSounds().catch(() => {})}
+        onClick={() => setOpen(true)}
+        className={cn(TOP_BUTTON, playing && "bg-primary/12 text-primary")}
+      >
+        <AudioLines className="size-6" aria-hidden="true" />
+      </button>
+      {open !== undefined && <AmbienceSheet open={open} onOpenChange={setOpen} />}
+    </>
+  );
+}
+
 /** Which part of the session this is, where the mode switch was. */
-function SessionState(): JSX.Element {
+export function SessionState(): JSX.Element {
   const { state } = usePomoStatus();
   const onBreak = state.mode === "pomodoro" && state.phase === "break";
   const { current, total } = cyclePosition(state);
@@ -178,7 +256,7 @@ function SessionState(): JSX.Element {
 }
 
 /** One line under the clock, only when there is something worth saying. */
-function TimerNote(): JSX.Element | null {
+export function TimerNote({ standard = null }: { standard?: ReactNode }): ReactNode {
   const { state } = usePomoStatus();
   const awaySeconds = useTimerResume((s) => s.awaySeconds);
   // Undefined until first opened; the drawer then stays mounted for its close animation.
@@ -193,7 +271,8 @@ function TimerNote(): JSX.Element | null {
       </p>
     );
   }
-  if (state.mode !== "pomodoro" || state.phase !== "focus" || state.isRunning || state.hasElapsed) return null;
+  if (state.mode !== "pomodoro") return standard;
+  if (state.phase !== "focus" || state.isRunning || state.hasElapsed) return null;
 
   const { focusDuration, breakDuration } = state.pomodoroSettings;
   return (
@@ -219,7 +298,7 @@ function TimerNote(): JSX.Element | null {
   );
 }
 
-function QuietButton({
+export function QuietButton({
   icon,
   bare = false,
   children,

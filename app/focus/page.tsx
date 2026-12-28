@@ -17,45 +17,27 @@
  * Session history and manual entry open from the timer stage.
  * While focus is on the clock, a second tag can be added there to multitask.
  *
- * Phones get their own timer instead: components/mobile/MobileTimer.
+ * Phones and tablets get their own timers instead: components/mobile/MobileTimer
+ * and components/tablet/TabletTimer.
  */
 
 import { Button } from "@/components/ui/button";
 import { MobileDrawer, ResponsiveDialog } from "@/components/ui/mobile-drawer";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
-import { describeRing, humanMinutes, type RingState } from "@/lib/timerRing";
-import { FocusSession, useFocus } from "@/hooks/useFocus";
-import { deleteSessionsWithUndo } from "@/lib/focusUndo";
+import { describeRing, type RingState } from "@/lib/timerRing";
+import { useFocus } from "@/hooks/useFocus";
 import { useTag } from "@/hooks/useTag";
 import { useCurrentBlock } from "@/hooks/useCurrentBlock";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
-import {
-  GOAL_MAX_MINUTES,
-  GOAL_MIN_MINUTES,
-  GOAL_PRESETS,
-  useFocusGoal,
-} from "@/hooks/useFocusGoal";
-import { calculateTime, cn, formatClock, formatTimeNew, getTagColor } from "@/lib/utils";
+import { useFocusGoal } from "@/hooks/useFocusGoal";
+import { cn, formatClock, getTagColor } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FaPause, FaPlay, FaTrash, FaYoutube } from "react-icons/fa";
+import { FaPause, FaPlay, FaYoutube } from "react-icons/fa";
 import {
-  FaArrowRightLong,
-  FaBullseye,
-  FaChartBar,
   FaChevronDown,
-  FaEllipsis,
   FaHashtag,
-  FaClockRotateLeft,
   FaForwardFast,
   FaGear,
   FaPlus,
@@ -63,36 +45,27 @@ import {
 import { IoIosTimer } from "react-icons/io";
 import { GiTomato } from "react-icons/gi";
 import { TbDeviceMobileRotated, TbPictureInPicture } from "react-icons/tb";
-import TagBadge from "@/components/TagBadge";
 import LoadError from "@/components/LoadError";
-import { EditFocusSession } from "./EditFocusSection";
 import MultitaskRow from "./Multitask";
+import FocusSessionActions from "./SessionActions";
+import GoalPill from "./GoalPill";
+import { DOCK_BUTTON_BASE, DOCK_BUTTON_ENTER, DOCK_SLOT_BUTTON } from "./dock";
+import TabletTimer from "@/components/tablet/TabletTimer";
 import { pipSupported, usePipWindow } from "@/hooks/usePipWindow";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScreen } from "@/hooks/useScreen";
 import MobileTimer from "@/components/mobile/MobileTimer";
-import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
   type JSX,
   type ReactNode,
-  Suspense,
-  lazy,
   useEffect,
   useState,
-  useMemo,
 } from "react";
-import { format, isToday, isValid, isYesterday } from "date-fns";
+import { format } from "date-fns";
 
 // Everything behind a click stays out of the first load.
-const loadGraph = () => import("./Graph");
-const Graph = dynamic(loadGraph, {
-  ssr: false,
-  loading: () => <Skeleton aria-label="Loading focus history" className="h-[40rem] w-full rounded-xl animate-none motion-safe:animate-pulse" />,
-});
-const loadManualSession = () => import("./ManualSession");
-const ManualSessionDialog = lazy(loadManualSession);
 const loadPomodoroSettings = () => import("@/components/PomodoroSettings");
 const PomodoroSettings = dynamic(loadPomodoroSettings, {
   ssr: false,
@@ -109,15 +82,12 @@ const LandscapeTimer = dynamic(loadLandscapeTimer, {
   loading: () => <div className="fixed inset-0 z-[100] bg-black" role="status" aria-label="Opening landscape timer" />,
 });
 
-/** How many sessions the page keeps on screen before sending you to the table. */
-const RECENT_SESSION_COUNT = 5;
-const SESSION_ACTION_BUTTON =
-  "h-10 rounded-lg px-2 text-xs text-muted-foreground has-[>svg]:px-2";
-
 // ── Focus Page ─────────────────────────────────────────────────────────────────
 
 export default function Focus(): JSX.Element {
-  return useScreen() === "phone" ? <MobileTimer /> : <FocusStage />;
+  const screen = useScreen();
+  if (screen === "phone") return <MobileTimer />;
+  return screen === "tablet" ? <TabletTimer /> : <FocusStage />;
 }
 
 function FocusStage(): JSX.Element {
@@ -477,20 +447,6 @@ function CyclePips({
 
 // ── Dock pieces ───────────────────────────────────────────────────────────────
 
-/**
- * The one button style in the dock.
- *
- * Every control — mode, start, reset, tag, goal, tools — is this shape: 40px
- * tall, `rounded-lg`, icon then optional label. Only the primary action is
- * filled; state is carried by a quiet `bg-muted` fill.
- */
-const DOCK_BUTTON_BASE =
-  "flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50";
-const DOCK_SLOT_BUTTON =
-  "min-w-0 justify-center gap-1 whitespace-nowrap px-1.5 text-xs";
-const DOCK_BUTTON_ENTER =
-  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-200 motion-safe:ease-out";
-
 function DockButton({
   active = false,
   primary = false,
@@ -676,324 +632,5 @@ function TagSelectorPill(): JSX.Element {
         {content}
       </PopoverContent>
     </Popover>
-  );
-}
-
-// ── Goal picker ───────────────────────────────────────────────────────────────
-
-function GoalPill(): JSX.Element {
-  const goalMinutes = useFocusGoal((s) => s.goalMinutes);
-  const setGoal = useFocusGoal((s) => s.setGoal);
-  const clearGoal = useFocusGoal((s) => s.clearGoal);
-  const [open, setOpen] = useState(false);
-  const [custom, setCustom] = useState("");
-  const isMobile = useIsMobile();
-
-  const applyCustom = () => {
-    const value = Number(custom);
-    if (!Number.isFinite(value)) return;
-    setGoal(value);
-    setCustom("");
-    setOpen(false);
-  };
-
-  const trigger = (
-    <button
-      className={cn(
-        DOCK_BUTTON_BASE,
-        DOCK_SLOT_BUTTON,
-        DOCK_BUTTON_ENTER,
-        "col-start-1 w-[5.25rem] max-w-full justify-self-end",
-        goalMinutes
-          ? "bg-primary/12 text-foreground hover:bg-primary/20"
-          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-      )}
-      title="Session goal"
-    >
-      <FaBullseye className={cn("size-3.5", goalMinutes && "text-primary")} />
-      {goalMinutes ? humanMinutes(goalMinutes) : "Goal"}
-    </button>
-  );
-
-  const content = (
-    <div className="flex flex-col gap-4 md:gap-3">
-      <div className="grid grid-cols-3 gap-2 md:flex md:flex-wrap md:gap-1.5">
-        {GOAL_PRESETS.map((preset) => (
-          <button
-            type="button"
-            key={preset}
-            onClick={() => {
-              setGoal(preset);
-              setOpen(false);
-            }}
-            className={cn(
-              "min-h-12 touch-manipulation rounded-xl px-3 text-sm font-medium transition-[background-color,color,transform] active:scale-95 motion-reduce:transition-none md:min-h-0 md:rounded-lg md:px-2.5 md:py-1.5 md:text-xs",
-              goalMinutes === preset
-                ? "bg-primary/15 text-primary"
-                : "bg-muted/60 text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {humanMinutes(preset)}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex gap-2">
-        <Input
-          type="number"
-          inputMode="numeric"
-          min={GOAL_MIN_MINUTES}
-          max={GOAL_MAX_MINUTES}
-          value={custom}
-          onChange={(event) => setCustom(event.target.value)}
-          onKeyDown={(event) => event.key === "Enter" && applyCustom()}
-          placeholder="Minutes"
-          aria-label="Custom goal in minutes"
-          className="h-12 rounded-xl text-base md:h-8 md:rounded-md md:text-xs"
-        />
-        <Button
-          size="sm"
-          onClick={applyCustom}
-          disabled={!custom.trim()}
-          className="h-12 shrink-0 rounded-full px-5 md:h-8 md:rounded-md md:px-3"
-        >
-          Set
-        </Button>
-      </div>
-
-      {goalMinutes && (
-        <button
-          type="button"
-          onClick={() => {
-            clearGoal();
-            setOpen(false);
-          }}
-          className="min-h-12 touch-manipulation rounded-xl px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:min-h-0 md:rounded-none md:px-0 md:text-xs md:hover:bg-transparent"
-        >
-          Remove goal
-        </button>
-      )}
-    </div>
-  );
-
-  if (isMobile) {
-    return (
-      <MobileDrawer
-        open={open}
-        onOpenChange={setOpen}
-        trigger={trigger}
-        title="Session goal"
-        description="The timer keeps running past your target; the ring changes colour when you reach it."
-      >
-        {content}
-      </MobileDrawer>
-    );
-  }
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className="w-64 rounded-xl p-3">
-        {content}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// ── Session actions ───────────────────────────────────────────────────────────
-
-function FocusSessionActions() {
-  return (
-    <div
-      role="group"
-      aria-label="Focus sessions"
-      className="flex flex-wrap justify-center gap-x-1"
-    >
-      <ResponsiveDialog
-        title="Recent sessions"
-        contentClassName="max-h-[90dvh]"
-        dialogContentClassName="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
-        trigger={
-          <Button variant="ghost" size="sm" className={SESSION_ACTION_BUTTON}>
-            <FaClockRotateLeft className="size-3.5" aria-hidden="true" />
-            Recent sessions
-          </Button>
-        }
-      >
-        <RecentSessions />
-      </ResponsiveDialog>
-      <ResponsiveDialog
-        title="Focus history"
-        description="See a summary of your focus time across days, weeks, and months."
-        contentClassName="max-h-[94dvh]"
-        dialogContentClassName="max-h-[85vh] overflow-auto no-scroll-wheel"
-        trigger={
-          <Button
-            variant="ghost"
-            size="sm"
-            className={SESSION_ACTION_BUTTON}
-            onPointerEnter={() => void loadGraph()}
-            onFocus={() => void loadGraph()}
-          >
-            <FaChartBar className="size-3.5" aria-hidden="true" />
-            Details
-          </Button>
-        }
-      >
-        <Graph />
-      </ResponsiveDialog>
-      <AddManualAction />
-    </div>
-  );
-}
-
-/** The dialog's code loads on first use; once opened it stays mounted. */
-function AddManualAction() {
-  const [opened, setOpened] = useState(false);
-  const button = (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={SESSION_ACTION_BUTTON}
-      onClick={() => setOpened(true)}
-      onPointerEnter={() => void loadManualSession()}
-      onFocus={() => void loadManualSession()}
-    >
-      <FaPlus className="size-3.5" aria-hidden="true" />
-      Add manual
-    </Button>
-  );
-
-  if (!opened) return button;
-  return (
-    <Suspense fallback={button}>
-      <ManualSessionDialog trigger={button} defaultOpen />
-    </Suspense>
-  );
-}
-
-function RecentSessions(): JSX.Element {
-  const router = useRouter();
-  const sessions = useFocus((s) => s.focusSessions);
-  const loading = useFocus((s) => s.loadingFocusSessions);
-  const loadError = useFocus((s) => s.loadError);
-
-  const recent = useMemo(
-    () =>
-      [...sessions]
-        .sort(
-          (a, b) =>
-            new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
-        )
-        .slice(0, RECENT_SESSION_COUNT),
-    [sessions]
-  );
-
-  if (loading) {
-    return <Skeleton aria-label="Loading recent sessions" className="h-64 w-full rounded-2xl animate-none motion-safe:animate-pulse" />;
-  }
-  if (loadError && sessions.length === 0) {
-    return <LoadError what="your focus sessions" retry={useFocus.getState().loadFocusSessions} />;
-  }
-
-  return (
-    <div className="rounded-2xl border bg-card p-5 shadow-xs">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {sessions.length === 0
-              ? "Nothing tracked yet"
-              : `Last ${Math.min(RECENT_SESSION_COUNT, sessions.length)} of ${
-                  sessions.length
-                }`}
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1.5 rounded-lg text-xs"
-          onClick={() => router.push("/focus-table")}
-        >
-          All sessions
-          <FaArrowRightLong className="size-2.5" />
-        </Button>
-      </div>
-
-      {sessions.length === 0 ? (
-        <div className="rounded-xl bg-muted/40 px-4 py-6">
-          <p className="text-sm font-medium">No sessions yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Start the timer or use Add manual to log a session you tracked elsewhere.
-          </p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-0.5">
-          {recent.map((session) => (
-            <SessionRow key={session.id} session={session} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SessionRow({ session }: { session: FocusSession }): JSX.Element {
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-
-  const duration = calculateTime(session.startTime, session.endTime);
-  const durationText = formatTimeNew(duration, "H:M:S", "text");
-
-  const startedAt = new Date(session.startTime);
-  const started = (pattern: string) =>
-    isValid(startedAt) ? format(startedAt, pattern) : "Invalid Date";
-  const dayLabel = isToday(startedAt)
-    ? "Today"
-    : isYesterday(startedAt)
-    ? "Yesterday"
-    : started("MMM d");
-
-  return (
-    <div className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50">
-      <div className="flex w-24 shrink-0 flex-col">
-        <span className="font-mono text-sm tabular-nums">
-          {started("h:mm a")}
-        </span>
-        <span className="text-[11px] text-muted-foreground">{dayLabel}</span>
-      </div>
-
-      <div className="min-w-0">
-        <TagBadge tag={session.tag} />
-      </div>
-
-      <span className="shrink-0 font-mono text-sm font-medium tabular-nums">
-        {durationText}
-      </span>
-
-      <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
-        <DropdownMenuTrigger asChild>
-          <button
-            className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            title="Session actions"
-            aria-label="Session actions"
-          >
-            <FaEllipsis className="size-3" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="rounded-xl">
-          <DropdownMenuLabel className="font-mono text-xs text-muted-foreground">
-            {started("MMM d, yyyy")}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <EditFocusSession item={session} setIsDropdownOpen={setDropdownOpen} />
-          <DropdownMenuItem
-            onClick={() => void deleteSessionsWithUndo([session.id!])}
-            className="gap-2 rounded-lg text-destructive focus:text-destructive"
-          >
-            <FaTrash className="size-3" />
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   );
 }

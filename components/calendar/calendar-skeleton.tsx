@@ -32,7 +32,7 @@ export function CalendarSkeleton(): JSX.Element {
         <Skeleton className={`ml-auto h-11 w-48 rounded-xl ${PULSE}`} />
       </div>
       <div className="flex min-h-0 flex-1 gap-2">
-        <div className="hidden w-72 shrink-0 space-y-6 px-5 pt-3 md:block">
+        <div className="hidden w-72 shrink-0 space-y-6 px-5 pt-3 md:block tablet:portrait:hidden">
           <Skeleton className={`h-64 w-full rounded-xl ${PULSE}`} />
           <Skeleton className={`h-24 w-full rounded-xl ${PULSE}`} />
         </div>

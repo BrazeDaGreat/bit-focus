@@ -215,6 +215,8 @@ larger screens, and that is fine.
 - While focus runs, fills and the mode switch go. Pause, the task and Full screen stay.
   Ending a session takes a pause first, so it is never one stray tap away.
 - Full screen (`LandscapeTimer`) always has its own labelled button.
+- Details (focus history) and ambient sounds are the two icons beside the mode switch. Both
+  open drawers. They are on phones because the user asked for them.
 - What a tap on this screen changes opens in a drawer over it (task, Pomodoro lengths),
   never on another page.
 - Before adding a control here, find what it replaces. Otherwise it belongs in Settings.
@@ -262,6 +264,8 @@ The primitives in `components/ui/` grow by themselves on tablets; check before a
 - The clock lives in one large panel that fills from the bottom in the phase colour: the
   phone's level, now a tank. No ring. The task list sits beside it (or under it, upright)
   outside the panel.
+- Mode switch, goal or lengths, task row and buttons sit inside the panel. Recent sessions,
+  Details, Add manual, sounds and music sit under it.
 - While focus runs, everything but the panel recedes to `opacity-40`, still tappable.
 
 ---

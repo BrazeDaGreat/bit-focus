@@ -74,9 +74,11 @@ const TOUCH_TOAST_OFFSET = { top: "calc(0.5rem + env(safe-area-inset-top))" };
 
 /** Sonner's own type and buttons are sized for a mouse. */
 const TOUCH_TOAST_CLASSES = {
-  toast: "!text-base !rounded-2xl !py-2 !min-h-16",
+  toast: "!flex-wrap !text-base !rounded-2xl !py-2 !min-h-16",
+  // Buttons this big move to their own line before they squeeze the words.
+  content: "!flex-[1_1_11rem]",
   description: "!text-sm !text-muted-foreground",
-  actionButton: "!h-12 !rounded-xl !px-4 !text-base",
+  actionButton: "!h-12 !rounded-xl !px-4 !text-base !ml-0",
   cancelButton: "!h-12 !rounded-xl !px-4 !text-base",
   closeButton: "!size-8",
 };
@@ -314,7 +316,7 @@ export default function AppShell({
       <UpdateNotice />
       <TimerResumeNotice />
       <StorageCare />
-      {(isDesk || isTablet) && <AmbienceAudio />}
+      <AmbienceAudio />
       {isTablet && <FloatingNotepad hideTrigger />}
       {/* Until hydration only CSS knows the screen, so every frame is in the
           HTML and one is shown; after that only the right one is mounted. */}

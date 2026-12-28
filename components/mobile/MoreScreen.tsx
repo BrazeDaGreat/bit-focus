@@ -3,7 +3,8 @@
  *
  * Every page without a tab of its own, as one plain list, with the account and
  * its sync state first. A tablet has more tabs, so fewer pages are listed, and
- * it adds the small tools a desktop keeps in its top bar and sidebar.
+ * both list ambient sounds; a tablet adds the other small tools a desktop keeps
+ * in its top bar and sidebar.
  *
  * @fileoverview Phone and tablet list of pages, tools, theme and settings
  */
@@ -31,7 +32,7 @@ import { MORE_APP, MORE_PAGES, TABLET_MORE_PAGES, type TouchNavItem } from "./na
 const loadThemes = () => import("./ThemePicker");
 const ThemePicker = dynamic(loadThemes, { ssr: false });
 const QuickMessage = dynamic(() => import("@/components/QuickMessageDialog"), { ssr: false });
-const loadSounds = () => import("@/components/tablet/AmbienceSheet");
+const loadSounds = () => import("./AmbienceSheet");
 const AmbienceSheet = dynamic(loadSounds, { ssr: false });
 
 const ROW =
@@ -71,8 +72,7 @@ export default function MoreScreen(): JSX.Element | null {
       <ul className="mt-3 rounded-2xl bg-muted/40 p-1">
         {(isTablet ? TABLET_MORE_PAGES : MORE_PAGES).filter((item) => !item.feature || features[item.feature]).map((item) => link(item))}
       </ul>
-      {isTablet && (
-        <ul className="mt-3 rounded-2xl bg-muted/40 p-1">
+      <ul className="mt-3 rounded-2xl bg-muted/40 p-1">
           <li>
             <button
               type="button"
@@ -86,6 +86,7 @@ export default function MoreScreen(): JSX.Element | null {
               Ambient sounds
             </button>
           </li>
+          {isTablet && (<>
           <li>
             <button type="button" onClick={() => useNotepad.getState().setIsOpen(true)} className={ROW}>
               <NotebookPen aria-hidden="true" />
@@ -102,8 +103,8 @@ export default function MoreScreen(): JSX.Element | null {
               }
             />
           </li>
-        </ul>
-      )}
+          </>)}
+      </ul>
       <ul className="mt-3 rounded-2xl bg-muted/40 p-1">
         <li>
           <button

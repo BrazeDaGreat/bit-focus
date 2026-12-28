@@ -1,12 +1,13 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import ScreenSwitch from "@/components/ScreenSwitch";
 import MobileTimerSkeleton from "@/components/mobile/MobileTimerSkeleton";
+import TabletTimerSkeleton from "@/components/tablet/TabletTimerSkeleton";
 
 const PULSE = "animate-none motion-safe:animate-pulse";
 
 export default function FocusLoading() {
   return (
-    <ScreenSwitch phone={<MobileTimerSkeleton />}>
+    <ScreenSwitch phone={<MobileTimerSkeleton />} tablet={<TabletTimerSkeleton />}>
       <FocusStageLoading />
     </ScreenSwitch>
   );

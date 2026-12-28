@@ -4,7 +4,7 @@
  * The ambient sounds, sized for a finger: tap a sound to add it to the mix,
  * then set its volume in the same row. They keep playing when this closes.
  *
- * @fileoverview Ambient sound mixer for the tablet interface
+ * @fileoverview Ambient sound mixer for phones and tablets
  */
 
 "use client";
@@ -43,12 +43,12 @@ export default function AmbienceSheet({
                 aria-label={label}
                 onClick={() => toggle(id)}
                 className={cn(
-                  "flex h-full min-w-0 touch-manipulation items-center gap-3 rounded-xl px-4 text-left text-base focus-visible:outline-2 focus-visible:outline-primary",
+                  "flex h-full min-w-0 touch-manipulation items-center gap-3 rounded-xl px-4 text-left text-base phone:px-3 phone:text-sm focus-visible:outline-2 focus-visible:outline-primary",
                   on ? "shrink-0 text-primary" : "flex-1"
                 )}
               >
                 <Icon className={cn("size-5 shrink-0", !on && "text-muted-foreground")} aria-hidden="true" />
-                {!on && <span className="truncate">{label}</span>}
+                {!on && <span className="line-clamp-2 leading-tight">{label}</span>}
               </button>
               {on && (
                 <input
