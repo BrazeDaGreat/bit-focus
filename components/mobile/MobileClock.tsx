@@ -7,9 +7,11 @@
  * a ring would have cost the digits half their size. It means what the ring on
  * larger screens means: the phase so far, or the current hour when counting up.
  *
- * The only part of the timer screen that follows the clock every second.
+ * The only parts of the timer screen that follow the clock every second. The
+ * tablet timer places the same level and digits inside its own panel, and
+ * passes the session goal so the level means what the desktop ring does.
  *
- * @fileoverview Phone timer digits and fill level
+ * @fileoverview Touch timer digits and fill level
  */
 
 "use client";
@@ -26,40 +28,55 @@ function digitSize(length: number): string {
 }
 
 export default function MobileClock(): JSX.Element {
+  return (
+    <>
+      <ClockLevel className="pointer-events-none fixed inset-0 -z-10" />
+      <ClockDigits />
+    </>
+  );
+}
+
+/** The phase so far, as a level rising through whatever box it is given. */
+export function ClockLevel({ className, goalMinutes = null }: { className: string; goalMinutes?: number | null }): JSX.Element {
   const { state } = usePomo();
   const started = state.startTime !== null || state.elapsedSeconds > 0;
-  const ring = describeRing(state, null, started);
+  const ring = describeRing(state, goalMinutes, started);
+
+  return (
+    <div className={cn("overflow-hidden", className)} aria-hidden="true">
+      <div
+        className="absolute inset-0 border-t-2 motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out"
+        style={{
+          transform: `translateY(${(1 - Math.min(1, Math.max(0, ring.progress))) * 100}%)`,
+          backgroundColor: `color-mix(in oklab, ${ring.color} 13%, transparent)`,
+          borderColor: `color-mix(in oklab, ${ring.color} 45%, transparent)`,
+        }}
+      />
+    </div>
+  );
+}
+
+export function ClockDigits(): JSX.Element {
+  const { state } = usePomo();
+  const started = state.startTime !== null || state.elapsedSeconds > 0;
   // Past an hour there is no room for a leading zero: 1:05:30.
   const text = formatClock(displaySeconds(state)).replace(/^0(\d:\d\d:)/, "$1");
   const cut = text.lastIndexOf(":");
   const paused = started && !state.isRunning && state.elapsedSeconds > 0;
 
   return (
-    <>
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
-        <div
-          className="absolute inset-0 border-t-2 motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out"
-          style={{
-            transform: `translateY(${(1 - Math.min(1, Math.max(0, ring.progress))) * 100}%)`,
-            backgroundColor: `color-mix(in oklab, ${ring.color} 13%, transparent)`,
-            borderColor: `color-mix(in oklab, ${ring.color} 45%, transparent)`,
-          }}
-        />
-      </div>
-
-      <div
-        role="timer"
-        aria-live="off"
-        aria-label="Focus timer"
-        className={cn(
-          "flex items-baseline font-mono leading-[0.8] font-semibold tabular-nums select-none motion-safe:transition-opacity motion-safe:duration-500",
-          paused && "opacity-45"
-        )}
-        style={{ fontSize: digitSize(cut) }}
-      >
-        <span className="tracking-[-0.04em]">{text.slice(0, cut)}</span>
-        <span className="text-[0.32em] font-medium text-muted-foreground">{text.slice(cut)}</span>
-      </div>
-    </>
+    <div
+      role="timer"
+      aria-live="off"
+      aria-label="Focus timer"
+      className={cn(
+        "flex items-baseline font-mono leading-[0.8] font-semibold tabular-nums select-none motion-safe:transition-opacity motion-safe:duration-500",
+        paused && "opacity-45"
+      )}
+      style={{ fontSize: digitSize(cut) }}
+    >
+      <span className="tracking-[-0.04em]">{text.slice(0, cut)}</span>
+      <span className="text-[0.32em] font-medium text-muted-foreground">{text.slice(cut)}</span>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { PHONE_QUERY, useIsPhone } from "@/hooks/useIsPhone";
+import { readScreen, useScreen } from "@/hooks/useScreen";
 import MobileTasksSkeleton from "@/components/mobile/MobileTasksSkeleton";
 import { TaskWorkspaceSkeleton } from "./TaskWorkspaceSkeleton";
 
@@ -12,11 +12,11 @@ const MobileTasks = dynamic(loadMobileTasks, { ssr: false, loading: MobileTasksS
 
 // Fetch the one this screen needs along with the page, not after it renders.
 if (typeof window !== "undefined")
-  void (window.matchMedia(PHONE_QUERY).matches ? loadMobileTasks() : loadWorkspace()).catch(() => {});
+  void (readScreen() === "phone" ? loadMobileTasks() : loadWorkspace()).catch(() => {});
 
 /** The workspace, or the plain list phones get. Neither ships to the other. */
 export function TasksPage({ initialProjectId }: { initialProjectId?: number }) {
-  return useIsPhone() ? (
+  return useScreen() === "phone" ? (
     <MobileTasks initialProjectId={initialProjectId} />
   ) : (
     <TaskWorkspace initialProjectId={initialProjectId} />

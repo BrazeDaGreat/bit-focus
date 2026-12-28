@@ -10,31 +10,14 @@
 
 "use client";
 
-import { useEffect, type JSX } from "react";
+import type { JSX } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useConfig } from "@/hooks/useConfig";
-import { useFocusPick } from "@/hooks/useFocusPick";
-import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
-import { cn, formatClock } from "@/lib/utils";
+import { usePomoStatus } from "@/hooks/PomoContext";
+import { cn } from "@/lib/utils";
 import { PHONE_TABS, isTasksPath, isTimerPath } from "./nav";
-
-/** The only part of the bar that re-renders every second. */
-function TabClock(): JSX.Element {
-  const { state } = usePomo();
-  return <>{formatClock(displaySeconds(state))}</>;
-}
-
-/** Whatever starts a session, the timer screen goes on pointing at its task. */
-function useRememberTask(): void {
-  const { state } = usePomoStatus();
-  const setPick = useFocusPick((s) => s.setPick);
-  const onClock = state.isRunning || state.hasElapsed || (state.mode === "pomodoro" && state.phase === "break");
-  const task = state.task ?? null;
-  useEffect(() => {
-    if (onClock) setPick(task);
-  }, [onClock, task, setPick]);
-}
+import { TabClock, useRememberTask } from "./TabClock";
 
 export default function PhoneTabs(): JSX.Element {
   const pathname = usePathname();

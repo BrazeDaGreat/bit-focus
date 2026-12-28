@@ -4,15 +4,22 @@ export { VERSION } from "./version";
 
 const CHANGELOG = `
 ## \`v0.26.3-beta\` (2026-12-28) — Pocket Timer & Stability
-- Changed: Phones have a new, simpler interface with three tabs: Timer, Tasks and More. The app opens on the timer, and text and buttons are larger throughout. Desktop and tablet keep their layout.
+- Changed: Phones have a new, simpler interface with three tabs: Timer, Tasks and More. The app opens on the timer, and text and buttons are larger throughout. Desktop keeps its layout.
 - Changed: The phone timer shows large minutes, the task or tag you're focusing on and one main button. The screen fills from the bottom as time passes. While focus runs, only Pause, your task and Full screen stand out. Pause first to end a session; it's saved as before.
 - Added: Tap the task on the phone timer to choose another task or a tag. If a session is running, the time so far is saved first.
 - Added: Tap the focus and break lengths on the phone timer to change them in a drawer, without leaving the timer.
 - Added: Full screen has its own button on the phone timer, and starts the task you chose.
 - Changed: Tasks on phones is one list: Due, Starred, then Everything else. Tick a task off, press play to focus on it, or add one at the bottom with the same shorthand as on desktop.
 - Improved: Brain dump works on phones: tap AI next to Add a task, and type or paste a rough list. It opens in a drawer with larger controls for reviewing projects, deadlines and estimates.
-- Changed: More lists Calendar, Notes, AI chat, Rewards, History, Theme, Settings and your account on phones.
-- Removed: Phones no longer show the dashboard, charts, session goal, multitask, YouTube, notepad, quick message, ambience, task filters, weekly review or project editing. They stay on larger screens, and +5 min stays in Full screen.
+- Added: Two buttons beside Standard and Pomodoro on the phone timer. Details opens your focus history in a drawer, and ambient sounds opens a mixer that keeps playing after you close it.
+- Changed: More lists Calendar, Notes, AI chat, Rewards, History, Ambient sounds, Theme, Settings and your account on phones.
+- Removed: Phones no longer show the dashboard, session goal, multitask, YouTube, notepad, quick message, task filters, weekly review or project editing. They stay on larger screens, and +5 min stays in Full screen.
+- Changed: Tablets have their own interface with Timer, Tasks, Calendar, Notes, Stats and More, in a bar along the bottom when upright and down the left when sideways. Text and controls are sized for a finger. Browser windows from 768 to 1023 pixels wide use it too.
+- Added: A tablet timer with a large clock that fills as time passes and your tasks beside it, or below it when upright. Tap a task to put it on the timer. The goal, +5 min, the current time block, multitask, recent sessions, Details, manual sessions, ambient sounds and music are on the same screen. While focus runs, the task list and lower tools fade back.
+- Added: A Stats tab on tablets with the focus charts and summaries from Home, and a link to all sessions.
+- Changed: On tablets, More lists AI chat, Rewards, History, Ambient sounds, Notepad, quick message, Theme, Settings and your account.
+- Improved: Calendar fits all seven days on tablets. When upright, its side panel opens from a button.
+- Improved: On phones and tablets, messages appear at the top, and large buttons move below the text instead of squeezing it.
 - Improved: Section tabs in Settings are easier to tap on phones, and the open section stays in view.
 - Fixed: Sideways scrollbars are as thin as the others in Calendar, Settings, Notes and everywhere else.
 - Added: If a page stops working, a recovery screen offers Try again, Reload and Export backup. The sidebar and a running timer carry on.

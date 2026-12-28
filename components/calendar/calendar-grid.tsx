@@ -718,6 +718,13 @@ export function CalendarGrid({
         .gcal[data-view="week"] .rbc-time-view {
           min-width: 800px;
         }
+        /* Tablets fit all seven days rather than scrolling sideways. */
+        @media (min-width: 768px) and (max-width: 1023px),
+          (min-width: 768px) and (pointer: coarse) {
+          .gcal[data-view="week"] .rbc-time-view {
+            min-width: 0;
+          }
+        }
         @media (max-width: 767px) {
           .gcal .rbc-month-view {
             min-width: 650px;

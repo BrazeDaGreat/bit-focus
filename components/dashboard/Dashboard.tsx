@@ -119,7 +119,11 @@ function percentChange(current: number, baseline: number): number | null {
 
 // ── Home Page ─────────────────────────────────────────────────────────────────
 
-export default function Dashboard(): JSX.Element {
+/**
+ * @param props.reviewOnly - Leave out what to do next. Tablets show this under
+ *   Stats, where the timer and the task list are screens of their own.
+ */
+export default function Dashboard({ reviewOnly = false }: { reviewOnly?: boolean } = {}): JSX.Element {
   const featureProjects = useConfig((s) => s.featureToggles.projects);
   const focusFailed = useFocus((s) => !!s.loadError && !s.focusSessions.length);
   const tasksFailed = useTasks((s) => !!s.error && !s.tasks.length);
@@ -146,7 +150,7 @@ export default function Dashboard(): JSX.Element {
       projectsFailed && useProjects.getState().loadProjects(),
       blocksFailed && useTimeblocks.getState().loadTimeblocks(),
     ]);
-  const showDue = featureProjects && !dueFailed;
+  const showDue = featureProjects && !dueFailed && !reviewOnly;
 
   return (
     <>
@@ -164,17 +168,21 @@ export default function Dashboard(): JSX.Element {
           showDue ? "lg:grid-cols-[1.6fr_1fr]" : "lg:grid-cols-1"
         )}
       >
-        <TodayPanel failed={focusFailed} />
+        <TodayPanel failed={focusFailed} reviewOnly={reviewOnly} />
         {showDue && <DuePanel />}
       </div>
 
       {/* ── Seam ── */}
-      <div className="mb-4 mt-10 flex items-center gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Review
-        </h2>
-        <div className="h-px flex-1 bg-border" />
-      </div>
+      {reviewOnly ? (
+        <div className="h-4" />
+      ) : (
+        <div className="mb-4 mt-10 flex items-center gap-3">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Review
+          </h2>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+      )}
 
       {/* ── Zone 2: Review ── */}
       {focusFailed ? (
@@ -307,7 +315,7 @@ function Delta({
 
 // ── Today panel: the headline number plus the one action that matters ─────────
 
-function TodayPanel({ failed }: { failed: boolean }): JSX.Element {
+function TodayPanel({ failed, reviewOnly }: { failed: boolean; reviewOnly: boolean }): JSX.Element {
   const focusSessions = useFocus((s) => s.focusSessions);
   const loadingFocusSessions = useFocus((s) => s.loadingFocusSessions);
   const { state, start, pause } = usePomoStatus();
@@ -389,39 +397,41 @@ function TodayPanel({ failed }: { failed: boolean }): JSX.Element {
           )}
         </div>
 
-        <div className="flex flex-col items-stretch gap-2">
-          <Button
-            size="lg"
-            className="h-11 gap-2 rounded-xl px-5"
-            onClick={() => (state.isRunning ? pause() : start())}
-          >
-            {state.isRunning ? (
-              <FaPause className="size-3.5" />
-            ) : (
-              <FaPlay className="size-3.5" />
-            )}
-            {buttonLabel}
-          </Button>
-          <button
-            onClick={() => router.push("/focus")}
-            className="group flex items-center justify-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {tag ? (
-              <span
-                className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
-                style={{
-                  backgroundColor: tagColor,
-                  color: tagWantsWhite ? "#fff" : "#000",
-                }}
-              >
-                #{tag}
-              </span>
-            ) : (
-              "Open the timer"
-            )}
-            <FaArrowRightLong className="size-2.5" />
-          </button>
-        </div>
+        {!reviewOnly && (
+          <div className="flex flex-col items-stretch gap-2">
+            <Button
+              size="lg"
+              className="h-11 gap-2 rounded-xl px-5"
+              onClick={() => (state.isRunning ? pause() : start())}
+            >
+              {state.isRunning ? (
+                <FaPause className="size-3.5" />
+              ) : (
+                <FaPlay className="size-3.5" />
+              )}
+              {buttonLabel}
+            </Button>
+            <button
+              onClick={() => router.push("/focus")}
+              className="group flex items-center justify-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {tag ? (
+                <span
+                  className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
+                  style={{
+                    backgroundColor: tagColor,
+                    color: tagWantsWhite ? "#fff" : "#000",
+                  }}
+                >
+                  #{tag}
+                </span>
+              ) : (
+                "Open the timer"
+              )}
+              <FaArrowRightLong className="size-2.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Supporting totals sit in a well so they read as context, not headlines */}
@@ -444,7 +454,7 @@ function TodayPanel({ failed }: { failed: boolean }): JSX.Element {
           <WeeklyGoals className="mt-3" />
         </>
       )}
-      <NowCard />
+      {!reviewOnly && <NowCard />}
     </section>
   );
 }

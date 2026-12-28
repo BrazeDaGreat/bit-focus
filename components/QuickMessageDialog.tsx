@@ -18,7 +18,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,6 +45,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
  * provides user feedback on send status.
  *
  * @component
+ * @param props.row - What opens the menu, in place of the icon button
  * @returns {JSX.Element} Quick message dropdown menu
  *
  * @example
@@ -52,7 +53,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
  * <QuickMessageDropdown />
  * ```
  */
-export default function QuickMessageDropdown() {
+export default function QuickMessageDropdown({ row }: { row?: ReactNode } = {}) {
   const webhook = useConfig((s) => s.webhook);
   const name = useConfig((s) => s.name);
   const [sending, setSending] = useState(false);
@@ -97,7 +98,7 @@ export default function QuickMessageDropdown() {
     }
   };
 
-  const trigger = (
+  const trigger = row ?? (
     <Button
       size="icon"
       variant="outline"

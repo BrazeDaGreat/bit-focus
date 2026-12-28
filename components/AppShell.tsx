@@ -37,6 +37,8 @@ import { usePathname } from "next/navigation";
 import { useConfig } from "@/hooks/useConfig";
 import { useSync } from "@/hooks/useSync";
 import { AppSidebar } from "@/components/AppSidebar";
+import { AmbienceAudio } from "@/components/sidebar/AmbienceMixer";
+import FloatingNotepad from "@/components/FloatingNotepad";
 import TopBar from "@/components/TopBar";
 import GlobalShortcuts from "@/components/GlobalShortcuts";
 import SyncBridge from "@/components/auth/SyncBridge";
@@ -48,11 +50,12 @@ import UpdateNotice from "@/components/UpdateNotice";
 import ProblemScreen, { PRIMARY_BUTTON, QUIET_BUTTON } from "@/components/ProblemScreen";
 import TimerResumeNotice from "@/components/TimerResumeNotice";
 import StorageCare from "@/components/StorageCare";
-import PhoneHeader from "@/components/mobile/PhoneHeader";
+import TouchHeader from "@/components/mobile/TouchHeader";
 import PhoneTabs from "@/components/mobile/PhoneTabs";
+import TabletNav from "@/components/tablet/TabletNav";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
-import { useIsPhone } from "@/hooks/useIsPhone";
+import { useScreen } from "@/hooks/useScreen";
 import { writeProfileHint } from "@/lib/profileHint";
 import { reloadApp } from "@/lib/app-reload";
 import db from "@/lib/db";
@@ -66,14 +69,16 @@ const Onboarding = dynamic(() => import("@/components/onboarding/Onboarding"), {
   loading: () => <BootSplash />,
 });
 
-/** Phones: toasts drop in from the top, because Start lives at the bottom. */
-const PHONE_TOAST_OFFSET = { top: "calc(0.5rem + env(safe-area-inset-top))" };
+/** Touch screens: toasts drop in from the top, because Start lives at the bottom. */
+const TOUCH_TOAST_OFFSET = { top: "calc(0.5rem + env(safe-area-inset-top))" };
 
 /** Sonner's own type and buttons are sized for a mouse. */
-const PHONE_TOAST_CLASSES = {
-  toast: "!text-base !rounded-2xl !py-2 !min-h-16",
+const TOUCH_TOAST_CLASSES = {
+  toast: "!flex-wrap !text-base !rounded-2xl !py-2 !min-h-16",
+  // Buttons this big move to their own line before they squeeze the words.
+  content: "!flex-[1_1_11rem]",
   description: "!text-sm !text-muted-foreground",
-  actionButton: "!h-12 !rounded-xl !px-4 !text-base",
+  actionButton: "!h-12 !rounded-xl !px-4 !text-base !ml-0",
   cancelButton: "!h-12 !rounded-xl !px-4 !text-base",
   closeButton: "!size-8",
 };
@@ -191,7 +196,10 @@ export default function AppShell({
   const loadConfig = useConfig((s) => s.loadConfig);
   const bootstrapping = useSync((s) => s.bootstrapping);
   const pathname = usePathname();
-  const isPhone = useIsPhone();
+  const screen = useScreen();
+  const isPhone = screen === null ? null : screen === "phone";
+  const isTablet = screen === null ? null : screen === "tablet";
+  const isDesk = screen === null ? null : screen === "desk";
 
   // Only the home page is prepared for server rendering (its data-dependent
   // parts sit behind fixed-size placeholders). Every other page keeps reading
@@ -308,47 +316,59 @@ export default function AppShell({
       <UpdateNotice />
       <TimerResumeNotice />
       <StorageCare />
-      {/* Until hydration only CSS knows the screen, so both frames are in the
-          HTML and one is hidden; after that only the right one is mounted. */}
-      {isPhone !== true && (
-        <div className="contents phone:hidden">
+      <AmbienceAudio />
+      {isTablet && <FloatingNotepad hideTrigger />}
+      {/* Until hydration only CSS knows the screen, so every frame is in the
+          HTML and one is shown; after that only the right one is mounted. */}
+      {isDesk !== false && (
+        <div className="hidden desk:contents">
           <AppSidebar />
         </div>
       )}
       <GlobalShortcuts />
       <div
-        className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
+        className={cn(
+          "flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain",
+          // The tablet's bar or rail takes its space from the page, never covers it.
+          "tablet:portrait:h-[calc(100dvh-var(--tablet-bar)-env(safe-area-inset-bottom))]",
+          "tablet:landscape:ml-[calc(var(--tablet-rail)+env(safe-area-inset-left))]"
+        )}
       >
-        {isPhone !== true && (
-          <div className="contents phone:hidden">
+        {isDesk !== false && (
+          <div className="hidden desk:contents">
             <TopBar />
           </div>
         )}
-        {isPhone !== false && (
+        {isDesk !== true && (
           <div className="contents desk:hidden">
-            <PhoneHeader />
+            <TouchHeader />
           </div>
         )}
         {showPage ? children : null}
         {/* Keeps the end of every page clear of the phone tab bar. */}
         {isPhone !== false && (
           <div
-            className="h-[calc(var(--phone-tabs)+env(safe-area-inset-bottom))] shrink-0 desk:hidden"
+            className="h-[calc(var(--phone-tabs)+env(safe-area-inset-bottom))] hidden shrink-0 phone:block"
             aria-hidden="true"
           />
         )}
       </div>
       {isPhone !== false && (
-        <div className="contents desk:hidden">
+        <div className="hidden phone:contents">
           <PhoneTabs />
         </div>
       )}
-      {isPhone ? (
+      {isTablet !== false && (
+        <div className="hidden tablet:contents">
+          <TabletNav />
+        </div>
+      )}
+      {isPhone || isTablet ? (
         <Toaster
           position="top-center"
-          offset={PHONE_TOAST_OFFSET}
-          mobileOffset={PHONE_TOAST_OFFSET}
-          toastOptions={{ classNames: PHONE_TOAST_CLASSES }}
+          offset={TOUCH_TOAST_OFFSET}
+          mobileOffset={TOUCH_TOAST_OFFSET}
+          toastOptions={{ classNames: TOUCH_TOAST_CLASSES }}
         />
       ) : (
         <Toaster offset={pathname === "/focus" ? FOCUS_TOAST_OFFSET : undefined} />
