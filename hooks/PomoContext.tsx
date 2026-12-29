@@ -44,11 +44,11 @@ import {
 import { IoIosTimer } from "react-icons/io";
 import { toast } from "sonner";
 import { useFocus } from "@/hooks/useFocus";
-import { durationFromSeconds, formatTime, formatTimeNew } from "@/lib/utils";
+import { durationFromSeconds, formatTimeNew } from "@/lib/utils";
+import { formatGems } from "@/lib/rewards";
 import { useTag } from "@/hooks/useTag";
 import { sendMessage } from "@/lib/webhook";
 import { useConfig } from "./useConfig";
-import { useRewards } from "@/hooks/useRewards";
 import { usePreferences } from "@/hooks/usePreferences";
 import { usePomodoroLog } from "@/hooks/usePomodoroLog";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
@@ -61,6 +61,7 @@ import {
   DEFAULT_POMODORO_SETTINGS,
   EXTEND_STEP_SECONDS,
   INITIAL_STATE,
+  MIN_FOCUS_SESSION_SECONDS,
   SHORT_PAUSE_MS,
   cyclePosition,
   displaySeconds,
@@ -71,12 +72,14 @@ import {
   phaseTargetSeconds,
   pomoReducer,
   segmentsSeconds,
+  sessionEndLabel,
   sessionSegments,
   type FocusSegment,
   type PomoAction,
   type PomodoroPhase,
   type PomodoroSettings,
   type PomoState,
+  type SessionEndLabel,
   type TimerMode,
 } from "@/lib/timer-state";
 import { CompletionQueue, createCompletion, type PendingCompletion } from "@/lib/timer-completion";
@@ -122,7 +125,7 @@ const PomoControlsContext = createContext<PomoControls | null>(null);
 type PomoStatus = Pick<PomoState,
   "task" | "isRunning" | "mode" | "phase" | "isLongBreak" |
   "completedPomodoros" | "pomodoroSettings"
-> & { hasElapsed: boolean };
+> & { hasElapsed: boolean; endLabel: SessionEndLabel | null };
 const PomoStatusContext = createContext<PomoStatus | null>(null);
 
 /** localStorage keys for timer persistence (all device-local, never synced) */
@@ -166,9 +169,18 @@ function persistTimerState(state: PomoState) {
   }
 }
 
+function readTimerValue(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function readCounter(key: string, max: number): number {
+  const value = Number(readTimerValue(key));
+  return Number.isSafeInteger(value) && value >= 0 && value <= max ? value : 0;
+}
+
 function readTask(): PomoState["task"] {
   try {
-    const task = JSON.parse(localStorage.getItem(LS.task) || "null");
+    const task = JSON.parse(readTimerValue(LS.task) || "null");
     return task && typeof task.uid === "string" && typeof task.title === "string" && typeof task.tag === "string" ? task : null;
   } catch { return null; }
 }
@@ -176,15 +188,39 @@ function readTask(): PomoState["task"] {
 /** Read saved segments, ignoring anything malformed. */
 function readSegments(): FocusSegment[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(LS.segments) ?? "[]");
+    const parsed = JSON.parse(readTimerValue(LS.segments) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (seg): seg is FocusSegment =>
-        typeof seg?.start === "number" && typeof seg?.end === "number" && seg.end >= seg.start
+        Number.isSafeInteger(seg?.start) && Number.isSafeInteger(seg?.end) &&
+        seg.start > 0 && seg.end > seg.start && seg.end <= Date.now()
     );
   } catch {
     return [];
   }
+}
+
+function showCompletionSummary(completion: PendingCompletion, gemsEarned: number) {
+  const duration = formatTimeNew(durationFromSeconds(completion.seconds), "H:M:S", "text");
+  const gems = `${formatGems(gemsEarned, { sign: true })} ${gemsEarned === 100 ? "gem" : "gems"}`;
+  toast(completion.pomodoro?.completed ? "Pomodoro complete" : "Focus session saved", {
+    id: `focus-saved:${completion.id}`,
+    icon: <IoIosTimer />,
+    description: (
+      <div className="min-w-0 space-y-0.5">
+        <p className="line-clamp-1 [overflow-wrap:anywhere]" title={completion.taskTitle}>
+          {completion.taskTitle ?? "No task"}
+        </p>
+        <p className="flex flex-wrap items-baseline gap-x-1.5">
+          <span>{duration}</span>
+          <span aria-hidden="true">·</span>
+          <span className="max-w-32 truncate" title={`#${completion.tag}`}>#{completion.tag}</span>
+          <span aria-hidden="true">·</span>
+          <span>{gems}</span>
+        </p>
+      </div>
+    ),
+  });
 }
 
 /**
@@ -234,19 +270,10 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       try { storage = window.localStorage; } catch {}
       queueRef.current = new CompletionQueue({
         storage,
-        save: (rows) => useFocus.getState().addFocusSessionsOnce(rows),
-        award: (_minutes, completion) => {
-          // The ledger row's uid comes from the completion, so a retry never
-          // credits the same session twice.
-          useRewards
-            .getState()
-            .earn({ seconds: completion.seconds, tag: completion.tag, completionId: completion.id })
-            .catch((error) => {
-              console.warn("Could not credit gems", error);
-              toast.error("Focus saved, but the gems could not be stored. Check browser storage.");
-            });
-        },
-        onSaved: (completion) => {
+        save: (rows, completion) => useFocus.getState().addFocusSessionsOnce(rows, completion),
+        onSaved: (completion, gemsEarned) => {
+          // The secondary multitask row belongs to the same session.
+          if (completion.points > 0) showCompletionSummary(completion, gemsEarned);
           if (completion.pomodoro) {
             usePomodoroLog.getState().record({ at: completion.createdAt,
               completed: completion.pomodoro.completed, seconds: completion.seconds });
@@ -288,15 +315,9 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
    * the journal and offers another try.
    */
   const retryPending = useCallback(async () => {
-    const { saved, failed } = await getQueue().flush();
-    if (saved.length > 0) {
-      const minutes = saved.reduce((sum, c) => sum + c.seconds, 0) / 60;
-      const what = saved.length === 1 ? "a waiting focus session" : `${saved.length} waiting focus sessions`;
-      toast(`Saved ${what}: ${formatTime(minutes, 0, 1)} minutes.`, {
-        icon: <IoIosTimer />,
-      });
-    }
+    const { failed } = await getQueue().flush();
     if (failed.length > 0) reportSaveFailure();
+    else toast.dismiss("focus-save-failed");
   }, [getQueue, reportSaveFailure]);
   retryRef.current = () => void retryPending();
 
@@ -320,7 +341,6 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
    *
    * @param s - Timer state at the end of the session.
    * @param endTime - When the session ended (ms).
-   * @param kind - Wording for the completion toast.
    * @param completed - True only when the session ended on its own terms
    *   (a phase ran its full length); false when the user stopped it early.
    * @returns Focused seconds saved, or 0 when the session was too short.
@@ -329,7 +349,6 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     (
       s: PomoState,
       endTime: number,
-      kind: "Focus session" | "Pomodoro session",
       completed: boolean
     ): number => {
       const env = { ...envRef.current };
@@ -338,12 +357,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const multitask = useMultitask.getState().multitask;
       useMultitask.getState().clearMultitask();
 
-      if (seconds < 60) {
-        toast("You need to focus for at least 1 minute.", {
-          icon: <IoIosTimer />,
-        });
-        return 0;
-      }
+      if (seconds < MIN_FOCUS_SESSION_SECONDS) return 0;
 
       const tag = s.task?.tag || env.tag || "Focus";
       const completion: PendingCompletion = createCompletion({
@@ -351,6 +365,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
         segments,
         seconds,
         taskUid: s.task?.uid,
+        taskTitle: s.task?.title,
         projectUid: s.task?.projectUid,
         createdAt: endTime,
         ...(s.mode === "pomodoro" ? { pomodoro: { completed } } : {}),
@@ -362,10 +377,6 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (outcome !== "saved") return;
-
-        toast(`${kind} completed: ${formatTime(seconds / 60, 0, 1)} minutes.`, {
-          icon: <IoIosTimer />,
-        });
 
         if (env.name && env.webhook && env.tag && env.sendWebhookUpdates) {
           const formattedTime = formatTimeNew(durationFromSeconds(seconds), "H:M:S", "text");
@@ -386,18 +397,13 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       if (multitask && multitask.tag !== tag) {
         const extraSegments = multitaskSegments(segments, multitask.since);
         const extraSeconds = segmentsSeconds(extraSegments);
-        if (extraSeconds >= 60) {
+        if (extraSeconds >= MIN_FOCUS_SESSION_SECONDS) {
           const extra: PendingCompletion = {
             ...createCompletion({ tag: multitask.tag, segments: extraSegments, seconds: extraSeconds, createdAt: endTime }),
             points: 0,
           };
           void getQueue().submit(extra).then((outcome) => {
             if (outcome === "failed") reportSaveFailure();
-            else if (outcome === "saved") {
-              toast(`Multitask saved: ${formatTime(extraSeconds / 60, 0, 1)} minutes under #${multitask.tag}.`, {
-                icon: <IoIosTimer />,
-              });
-            }
           });
         }
       }
@@ -419,7 +425,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined") return;
 
     let pomodoroSettings = DEFAULT_POMODORO_SETTINGS;
-    const savedSettings = localStorage.getItem(LS.settings);
+    const savedSettings = readTimerValue(LS.settings);
     if (savedSettings) {
       try {
         pomodoroSettings = normalizeSettings(JSON.parse(savedSettings));
@@ -428,11 +434,12 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const mode: TimerMode = localStorage.getItem(LS.mode) === "pomodoro" ? "pomodoro" : "standard";
-    const phase: PomodoroPhase = localStorage.getItem(LS.phase) === "break" ? "break" : "focus";
-    const savedStart = Number(localStorage.getItem(LS.startTime));
-    const wasRunning = localStorage.getItem(LS.running) === "1";
-    let elapsedSeconds = parseInt(localStorage.getItem(LS.time) ?? "0", 10) || 0;
+    const mode: TimerMode = readTimerValue(LS.mode) === "pomodoro" ? "pomodoro" : "standard";
+    const phase: PomodoroPhase = readTimerValue(LS.phase) === "break" ? "break" : "focus";
+    const now = Date.now();
+    const savedStart = readCounter(LS.startTime, now);
+    const wasRunning = readTimerValue(LS.running) === "1";
+    let elapsedSeconds = readCounter(LS.time, now / 1000);
 
     // A running timer keeps running only when the user asked for it, or when
     // the app itself reloaded the page.
@@ -450,7 +457,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     // The stretch that was running when the page closed. Resuming keeps it
     // open; otherwise it ends at the last saved tick (start + elapsed).
     const segments = readSegments();
-    const savedSegmentStart = Number(localStorage.getItem(LS.segmentStart)) || null;
+    const savedSegmentStart = readCounter(LS.segmentStart, now) || null;
     let segmentStart: number | null = null;
     if (resume) {
       segmentStart = savedSegmentStart ?? savedStart;
@@ -465,7 +472,6 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     // A paused session saved before stretches were tracked: treat the time
     // already on the clock as one stretch ending now.
     if (!resume && elapsedSeconds > 0 && segments.length === 0 && segmentStart === null) {
-      const now = Date.now();
       segments.push({ start: now - elapsedSeconds * 1000, end: now });
     }
 
@@ -480,9 +486,9 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
         mode,
         pomodoroSettings,
         phase: mode === "pomodoro" ? phase : "focus",
-        isLongBreak: mode === "pomodoro" && phase === "break" && localStorage.getItem(LS.longBreak) === "1",
-        completedPomodoros: Math.max(0, parseInt(localStorage.getItem(LS.cycle) ?? "0", 10) || 0),
-        extensionSeconds: Math.max(0, parseInt(localStorage.getItem(LS.extension) ?? "0", 10) || 0),
+        isLongBreak: mode === "pomodoro" && phase === "break" && readTimerValue(LS.longBreak) === "1",
+        completedPomodoros: readCounter(LS.cycle, now / 60_000),
+        extensionSeconds: readCounter(LS.extension, now / 1000),
         isRunning: resume,
         startTime: resume ? savedStart : null,
         segments,
@@ -508,7 +514,7 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!restored) return;
-    persistTimerState(state);
+    persistTimerState(stateRef.current);
   }, [
     restored,
     state.mode,
@@ -580,12 +586,13 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const prefs = usePreferences.getState();
       const wasFocus = s.phase === "focus";
 
+      let savedSeconds = 0;
       if (wasFocus && completed && s.startTime) {
         const target = phaseTargetSeconds(s);
         // End at the moment the phase ran out, not "now" — a tab that slept
         // through the end must not stretch the session.
         const endTime = s.startTime + target * 1000;
-        finishSession(s, endTime, "Pomodoro session", true);
+        savedSeconds = finishSession(s, endTime, true);
       }
 
       if (completed) {
@@ -607,7 +614,8 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
           volume: prefs.soundVolume,
           gentle: prefs.gentleSound,
         });
-        toast(`${title}. ${body}`, { icon: <IoIosTimer /> });
+        // A saved focus phase has its own summary once the write commits.
+        if (savedSeconds === 0) toast(title, { description: body, icon: <IoIosTimer /> });
         if (prefs.phaseNotifications && typeof document !== "undefined" && document.hidden) {
           showSystemNotification(title, body);
         }
@@ -634,7 +642,8 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
 
     const tick = () => {
       const s = stateRef.current;
-      const newElapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
+      if (!s.isRunning || s.startTime !== startTime) return;
+      const newElapsedSeconds = liveElapsed(s, Date.now());
 
       // Reaching a standard-mode goal only changes the ring — say it out
       // loud once per session per goal.
@@ -721,8 +730,8 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const s = stateRef.current;
       if (s.task?.uid === task.uid && s.isRunning) return;
       const now = Date.now();
-      if (isFocusTime(s) && liveElapsed(s, now) >= 60) {
-        finishSession(s, now, s.mode === "pomodoro" ? "Pomodoro session" : "Focus session", false);
+      if (isFocusTime(s)) {
+        finishSession(s, now, false);
       }
       useTag.getState().setTag(task.tag);
       useMultitask.getState().clearMultitask();
@@ -735,8 +744,8 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const sameMode = !mode || mode === s.mode;
       if (s.isRunning && sameMode && (s.task?.uid ?? null) === (task?.uid ?? null) && useTag.getState().tag === tag) return;
       const now = Date.now();
-      if (isFocusTime(s) && liveElapsed(s, now) >= 60) {
-        finishSession(s, now, s.mode === "pomodoro" ? "Pomodoro session" : "Focus session", false);
+      if (isFocusTime(s)) {
+        finishSession(s, now, false);
       }
       useTag.getState().setTag(tag);
       useMultitask.getState().clearMultitask();
@@ -786,17 +795,12 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const s = stateRef.current;
       // Breaks are never saved; any focus time is.
       const endTime = Date.now();
-      if (isFocusTime(s) && liveElapsed(s, endTime) > 0) {
-        finishSession(
-          s,
-          endTime,
-          s.mode === "pomodoro" ? "Pomodoro session" : "Focus session",
-          false
-        );
-      } else if (s.phase === "break") {
+      if (s.phase === "break") {
         announce("Break skipped.");
       } else {
-        announce("Timer reset.");
+        const endLabel = sessionEndLabel(s, endTime);
+        if (endLabel === "End & save") finishSession(s, endTime, false);
+        else announce(endLabel ? "Session discarded." : "Timer reset.");
       }
       useMultitask.getState().clearMultitask();
       send({ type: "RESET" });
@@ -810,13 +814,8 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       const s = stateRef.current;
       if (s.mode === mode) return;
       const now = Date.now();
-      if (isFocusTime(s) && liveElapsed(s, now) >= 60) {
-        finishSession(
-          s,
-          now,
-          s.mode === "pomodoro" ? "Pomodoro session" : "Focus session",
-          false
-        );
+      if (isFocusTime(s)) {
+        finishSession(s, now, false);
       }
       useMultitask.getState().clearMultitask();
       send({ type: "SET_MODE", payload: { mode, startAt: s.isRunning ? now : null } });
@@ -834,15 +833,15 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
       if (s.mode !== "pomodoro") return;
       const endTime = Date.now();
       let saved = 0;
-      if (s.phase === "focus" && liveElapsed(s, endTime) > 0) {
-        saved = finishSession(s, endTime, "Pomodoro session", false);
+      if (s.phase === "focus") {
+        saved = finishSession(s, endTime, false);
       }
       const prefs = usePreferences.getState();
       const autoStart = s.phase === "focus" ? prefs.autoStartBreaks : prefs.autoStartFocus;
       send({
         type: "ADVANCE_PHASE",
         payload: {
-          completedFocus: s.phase === "focus" && saved >= 60,
+          completedFocus: s.phase === "focus" && saved > 0,
           autoStartAt: autoStart ? Date.now() : null,
         },
       });
@@ -859,7 +858,13 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     },
   }), [finishSession, advancePhase, announce, send]);
 
-  const hasElapsed = state.elapsedSeconds > 0;
+  const hasElapsed = state.elapsedSeconds > 0 || state.segments.length > 0;
+  // The status context changes at the save threshold, while ordinary ticks
+  // still update only clock subscribers.
+  const sampledAt = state.isRunning && state.startTime !== null
+    ? state.startTime + state.elapsedSeconds * 1000
+    : state.segments.at(-1)?.end ?? 0;
+  const endLabel = sessionEndLabel(state, sampledAt);
   const status = useMemo<PomoStatus>(() => ({
     task: state.task,
     isRunning: state.isRunning,
@@ -869,8 +874,9 @@ export function PomoProvider({ children }: { children: React.ReactNode }) {
     completedPomodoros: state.completedPomodoros,
     pomodoroSettings: state.pomodoroSettings,
     hasElapsed,
+    endLabel,
   }), [state.task, state.isRunning, state.mode, state.phase, state.isLongBreak,
-    state.completedPomodoros, state.pomodoroSettings, hasElapsed]);
+    state.completedPomodoros, state.pomodoroSettings, hasElapsed, endLabel]);
 
   return (
     <PomoControlsContext.Provider value={controls}>

@@ -18,6 +18,7 @@ import { useConfig } from "@/hooks/useConfig";
 import { useTag } from "@/hooks/useTag";
 import { cn, getTagColor } from "@/lib/utils";
 import TaskTick from "./TaskTick";
+import { TIMER_TARGET } from "./timer-layout";
 import type { useFocusTarget } from "./useFocusTarget";
 
 const loadPicker = () => import("./FocusPicker");
@@ -60,16 +61,17 @@ export default function FocusTargetRow({ target }: { target: FocusTarget }): JSX
 
   if (onBreak) {
     return title || tag ? (
-      <div className="flex min-h-16 flex-col-reverse items-center justify-center text-center">{text}</div>
+      <div className={cn("flex min-w-0 flex-col-reverse items-center justify-center text-center", TIMER_TARGET)}>{text}</div>
     ) : (
-      <div className="min-h-16" />
+      <div className={TIMER_TARGET} />
     );
   }
 
   return (
     <div
       className={cn(
-        "flex min-h-16 items-center rounded-2xl transition-colors duration-500",
+        "flex items-center rounded-2xl motion-safe:transition-colors motion-safe:duration-500",
+        TIMER_TARGET,
         !state.isRunning && "bg-muted/60"
       )}
     >
@@ -91,7 +93,7 @@ export default function FocusTargetRow({ target }: { target: FocusTarget }): JSX
         onPointerEnter={() => void loadPicker().catch(() => {})}
         onClick={() => setOpen(true)}
         className={cn(
-          "flex min-h-16 min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-2xl py-2 pr-4 text-left focus-visible:outline-2 focus-visible:outline-primary",
+          "flex h-full min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-2xl pr-4 text-left focus-visible:outline-2 focus-visible:outline-primary",
           task || tag ? "pl-2" : "pl-5"
         )}
       >

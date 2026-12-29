@@ -15,8 +15,10 @@ export const TIMER_CLOCK =
 
 export const TIMER_CONTROLS = "flex shrink-0 flex-col gap-2 wide:col-start-2 wide:justify-end";
 
-/** Sideways the controls hang from the bottom, so an empty note can give its height back. */
-export const TIMER_NOTE = "flex min-h-12 items-center justify-center text-center wide:-mb-2 wide:min-h-0";
+/** Keep the clock in place when the note is replaced or disappears. */
+export const TIMER_NOTE = "flex h-12 shrink-0 items-center justify-center text-center wide:h-10";
+
+export const TIMER_TARGET = "h-[4.5rem] shrink-0 wide:h-16";
 
 export const TIMER_PRIMARY =
   "flex h-[4.5rem] w-full touch-manipulation items-center justify-center gap-3 rounded-2xl text-xl font-semibold wide:h-16";

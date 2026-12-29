@@ -8,7 +8,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "./ui/tooltip";
 import { useRewards, selectBalance } from "@/hooks/useRewards";
 import { useRewardSettings } from "@/hooks/useRewardSettings";
 import { useConfig } from "@/hooks/useConfig";
-import { GemIcon, Gems } from "@/components/rewards/Gem";
+import { AnimatedGems, GemIcon, Gems } from "@/components/rewards/Gem";
 import { debtOf, formatGems, goalOf, priceOf, progressToward, shortfall, startOfDay } from "@/lib/rewards";
 import { cn } from "@/lib/utils";
 import BITFdata from "./BITFdata";
@@ -74,7 +74,7 @@ export default function TopBar(): JSX.Element {
             </svg>}
             <GemIcon className={cn("size-3.5", balance >= 0 && "text-primary")} />
           </span>
-          {unreadable ? <span aria-hidden="true">—</span> : <Gems amount={balance} hideIcon />}
+          {unreadable ? <span aria-hidden="true">—</span> : <AnimatedGems amount={balance} hideIcon />}
         </Link>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="end" sideOffset={8} className="w-64 rounded-2xl border bg-card p-4 text-card-foreground shadow-xs animate-none data-[state=closed]:animate-none motion-safe:animate-in motion-safe:fade-in">

@@ -17,6 +17,7 @@
 "use client";
 
 import type { JSX } from "react";
+import { TIMER_STATE_ENTER, timerMotionKey } from "@/components/timer-motion";
 import { displaySeconds, usePomo } from "@/hooks/PomoContext";
 import { describeRing } from "@/lib/timerRing";
 import { cn, formatClock } from "@/lib/utils";
@@ -45,7 +46,7 @@ export function ClockLevel({ className, goalMinutes = null }: { className: strin
   return (
     <div className={cn("overflow-hidden", className)} aria-hidden="true">
       <div
-        className="absolute inset-0 border-t-2 motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out"
+        className="absolute inset-0 border-t-2 motion-safe:transition-[transform,background-color,border-color] motion-safe:duration-700 motion-safe:ease-out"
         style={{
           transform: `translateY(${(1 - Math.min(1, Math.max(0, ring.progress))) * 100}%)`,
           backgroundColor: `color-mix(in oklab, ${ring.color} 13%, transparent)`,
@@ -58,11 +59,10 @@ export function ClockLevel({ className, goalMinutes = null }: { className: strin
 
 export function ClockDigits(): JSX.Element {
   const { state } = usePomo();
-  const started = state.startTime !== null || state.elapsedSeconds > 0;
   // Past an hour there is no room for a leading zero: 1:05:30.
   const text = formatClock(displaySeconds(state)).replace(/^0(\d:\d\d:)/, "$1");
   const cut = text.lastIndexOf(":");
-  const paused = started && !state.isRunning && state.elapsedSeconds > 0;
+  const paused = !state.isRunning && (state.elapsedSeconds > 0 || state.segments.length > 0);
 
   return (
     <div
@@ -75,8 +75,10 @@ export function ClockDigits(): JSX.Element {
       )}
       style={{ fontSize: digitSize(cut) }}
     >
-      <span className="tracking-[-0.04em]">{text.slice(0, cut)}</span>
-      <span className="text-[0.32em] font-medium text-muted-foreground">{text.slice(cut)}</span>
+      <span key={timerMotionKey(state)} className={cn("flex items-baseline", TIMER_STATE_ENTER)}>
+        <span className="tracking-[-0.04em]">{text.slice(0, cut)}</span>
+        <span className="text-[0.32em] font-medium text-muted-foreground">{text.slice(cut)}</span>
+      </span>
     </div>
   );
 }

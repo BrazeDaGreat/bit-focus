@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarPlus, Clock3, LoaderCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -10,13 +10,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { useAIChat } from "@/hooks/useAIChat";
 import type { Project } from "@/hooks/useProjects";
+import { useTag, type SavedTag } from "@/hooks/useTag";
 import { useTasks } from "@/hooks/useTasks";
 import { DEFAULT_BASE_URL, isLocalEndpoint } from "@/lib/ai-models";
 import { draftBatchFor, draftFields, groupDrafts, MAX_DUMP_LENGTH, projectKey, type DraftGroup, type ReviewTask } from "@/lib/task-drafts";
-import { dateInput, parseLoggedMinutes } from "@/lib/tasks";
+import { dateInput } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
-import { ProjectPicker } from "./TaskPickers";
+import { ProjectPicker, TaskTagPicker } from "./TaskPickers";
 import type { ProjectScope } from "./ProjectNavigation";
+import { reviewBrainDump } from "./brain-dump-review";
 
 interface BrainDumpProps {
   open: boolean;
@@ -31,9 +33,13 @@ const button = "inline-flex h-10 items-center justify-center gap-2 rounded-lg px
 const primary = cn(button, "bg-primary text-primary-foreground hover:bg-primary/90");
 const quiet = cn(button, "text-muted-foreground hover:bg-muted/60");
 const field = "w-full min-w-0 rounded-lg bg-transparent px-2 text-base outline-none focus:bg-background focus:ring-2 focus:ring-primary/40 sm:text-sm phone:text-base";
+const invalidField = "ring-1 ring-destructive/80 focus:ring-destructive/80";
+const issueText = "text-xs text-destructive phone:text-sm";
 
 export function TaskBrainDump({ open, initialText, initialProjectId, projects, onClose, onAdded }: BrainDumpProps) {
   const config = useAIChat((state) => state.aiConfig);
+  const savedTags = useTag((state) => state.savedTags);
+  const existingTasks = useTasks((state) => state.tasks);
   const [projectId, setProjectId] = useState(initialProjectId);
   // Keep unfinished work in this project when the drawer is dismissed. A new
   // single-task entry typed in the meantime must survive saving the batch.
@@ -43,7 +49,16 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmedDuplicates, setConfirmedDuplicates] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
+  const reviewList = useRef<HTMLDivElement>(null);
+  const duplicateNotice = useRef<HTMLParagraphElement>(null);
+  const available = useMemo(() => projects.filter((project) => project.status !== "Closed"), [projects]);
+  const projectIds = useMemo(() => new Set(available.map((project) => project.id)), [available]);
+  const checkedGroups = useMemo(
+    () => reviewBrainDump(groups, projectIds, existingTasks),
+    [groups, projectIds, existingTasks],
+  );
 
   const baseUrl = config?.baseUrl || DEFAULT_BASE_URL;
   const apiKey = config?.apiKey || config?.groqApiKey || config?.googleApiKey || "";
@@ -66,20 +81,21 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
   useEffect(() => () => request.current?.abort(), [open]);
 
   if (!open) return null;
-  const available = projects.filter((project) => project.status !== "Closed");
-  const selected = groups.flatMap((group) => group.tasks.filter((task) => task.included).map((task) => ({
-    task, projectId: group.projectId, estimateMinutes: task.estimate.trim() ? parseLoggedMinutes(task.estimate) : 0,
-  })));
-  const missing = selected.some((entry) => entry.projectId === undefined ||
-    (entry.projectId !== null && !available.some((p) => p.id === entry.projectId)));
-  const blank = selected.some(({ task }) => !task.title.trim());
-  const invalidEstimate = selected.some(({ estimateMinutes }) => estimateMinutes === null);
+  const selected = checkedGroups.flatMap(({ group, rows }) =>
+    rows.filter(({ task }) => task.included).map((row) => ({ ...row, projectId: group.projectId })),
+  );
+  const hasIssues = checkedGroups.some(({ invalidDestination, rows }) =>
+    invalidDestination || rows.some((row) => row.titleInvalid || row.estimateInvalid || row.deadlineInvalid),
+  );
+  const duplicates = selected.filter((row) => row.duplicate);
+  const duplicateKey = JSON.stringify(duplicates.map(({ task, duplicate }) => [task.number, task.title, duplicate?.uid ?? duplicate?.id]));
+  const addingDuplicates = duplicates.length > 0 && confirmedDuplicates === duplicateKey;
   const tooLong = text.length > MAX_DUMP_LENGTH;
   const canDraft = configured && !!text.trim() && !tooLong && !busy;
-  const canSave = !!selected.length && !blank && !missing && !invalidEstimate && !busy;
 
   function updateGroup(group: DraftGroup, changes: Partial<DraftGroup>) {
     setError("");
+    setConfirmedDuplicates(null);
     setGroups((current) => current.map((item) => item === group ? { ...item, ...changes } : item));
   }
 
@@ -96,10 +112,11 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
     setBusy(true);
     try {
       const today = dateInput(new Date());
+      const availableTags = savedTags.map(({ t }) => t);
       const response = await fetch("/api/task-drafts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ baseUrl, apiKey, modelId, today, text }),
+        body: JSON.stringify({ baseUrl, apiKey, modelId, today, text, availableTags }),
         signal: controller.signal,
       });
       const data = await response.json();
@@ -108,7 +125,7 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
         return;
       }
       if (!response.ok) throw new Error();
-      const { tasks } = draftBatchFor(today).parse(data);
+      const { tasks } = draftBatchFor(today, availableTags).parse(data);
       if (!tasks.length) {
         setError("No actions found. Add what you need to do and try again.");
         return;
@@ -124,13 +141,20 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
   }
 
   async function save() {
-    if (!canSave) return;
+    if (busy || !selected.length || hasIssues) return;
+    if (duplicates.length && !addingDuplicates) {
+      setConfirmedDuplicates(duplicateKey);
+      requestAnimationFrame(() => duplicateNotice.current?.focus());
+      return;
+    }
     setBusy(true);
     setError("");
     try {
+      const availableTags = new Set(useTag.getState().savedTags.map(({ t }) => t));
       await useTasks.getState().addTasks(selected.map(({ task, projectId, estimateMinutes }) => {
         if (projectId === undefined || estimateMinutes === null) throw new Error("Incomplete task");
-        return { ...draftFields(task), projectId, estimateMinutes };
+        const tags = task.tags.filter((tag) => availableTags.has(tag));
+        return { ...draftFields(task), projectId, estimateMinutes, tags };
       }));
     } catch {
       setError("No tasks were added. Check the projects and deadlines, then try again.");
@@ -144,10 +168,17 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
     toast.success(`Added ${selected.length} task${selected.length === 1 ? "" : "s"}${where}`);
     onAdded(ids.size > 1 ? "all" : single ?? "none", source?.original ?? initialText);
     setSource(null);
+    setConfirmedDuplicates(null);
     setReview(false);
     setGroups([]);
     setProjectId(initialProjectId);
     setBusy(false);
+  }
+
+  function focusFirstIssue() {
+    const first = reviewList.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]');
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: "center" });
   }
 
   return (
@@ -175,17 +206,25 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
         </fieldset>
       )}
       {review ? (
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain" data-vaul-no-drag>
-          {groups.map((group) => (
+        <div ref={reviewList} className="min-h-0 space-y-4 overflow-y-auto overscroll-contain" data-vaul-no-drag>
+          {checkedGroups.map(({ group, invalidDestination, rows }) => (
             <section key={group.label} aria-label={group.label || "Default project tasks"}>
-              <GroupDestination group={group} projects={available} disabled={busy}
+              <GroupDestination group={group} projects={available} disabled={busy} invalid={invalidDestination}
                 onChange={(id) => updateGroup(group, { projectId: id })} />
               <div className="space-y-1 rounded-xl bg-muted/50 p-1">
-                {group.tasks.map((task) => (
+                {rows.map(({ task, titleInvalid, estimateInvalid, deadlineInvalid, duplicate }) => (
                   <DraftRow
                     key={task.number}
                     task={task}
+                    savedTags={savedTags}
                     disabled={busy}
+                    titleInvalid={titleInvalid}
+                    estimateInvalid={estimateInvalid}
+                    deadlineInvalid={deadlineInvalid}
+                    duplicateProject={duplicate
+                      ? projects.find((project) => project.id === duplicate.projectId)?.title ?? "No project"
+                      : undefined}
+                    duplicateDone={!!duplicate?.completedAt}
                     update={(patch) => updateGroup(group, {
                       tasks: group.tasks.map((row) => row === task ? { ...row, ...patch } : row),
                     })}
@@ -206,6 +245,7 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
           onChange={(event) => {
             setSource({ text: event.target.value, original: source?.original ?? initialText });
             setGroups([]);
+            setConfirmedDuplicates(null);
             setError("");
           }}
           onKeyDown={(event) => {
@@ -216,19 +256,27 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
           }}
         />
       )}
-      {review && missing && <p role="alert" className="text-sm text-destructive">Choose a destination for each unmatched project.</p>}
-      {review && invalidEstimate && <p role="alert" className="text-sm text-destructive">Use a duration like 3h or 45m for each estimate.</p>}
       {tooLong && <p role="alert" className="text-sm text-destructive">Split your text into batches of up to {MAX_DUMP_LENGTH.toLocaleString()} characters.</p>}
-      {review && blank && <p role="alert" className="text-sm text-destructive">Give each selected task a title.</p>}
+      {review && hasIssues && (
+        <button type="button" className={cn(quiet, "shrink-0 self-start text-destructive")} onClick={focusFirstIssue}>
+          Go to first issue
+        </button>
+      )}
+      {review && duplicates.length > 0 && (
+        <p ref={duplicateNotice} tabIndex={-1} className="text-sm text-muted-foreground">
+          {duplicates.length === 1 ? "1 draft matches an existing task title." : `${duplicates.length} drafts match existing task titles.`}
+          {addingDuplicates ? " Choose Add anyway to keep these drafts." : " Review the matches or uncheck drafts to skip them."}
+        </p>
+      )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex shrink-0 items-center justify-between gap-2">
         {review ? (
           <>
-            <button type="button" className={quiet} disabled={busy} onClick={() => { setError(""); setReview(false); }}>
+            <button type="button" className={quiet} disabled={busy} onClick={() => { setError(""); setConfirmedDuplicates(null); setReview(false); }}>
               <ArrowLeft className="size-4" /> Back
             </button>
-            <button type="button" className={primary} disabled={!canSave} onClick={save}>
-              {busy ? "Adding…" : `Add ${selected.length} task${selected.length === 1 ? "" : "s"}`}
+            <button type="button" className={primary} disabled={busy || !selected.length || hasIssues} onClick={save}>
+              {busy ? "Adding…" : addingDuplicates ? "Add anyway" : `Add ${selected.length} task${selected.length === 1 ? "" : "s"}`}
             </button>
           </>
         ) : config && !configured ? (
@@ -260,10 +308,12 @@ interface GroupDestinationProps {
   group: DraftGroup;
   projects: Project[];
   disabled: boolean;
+  invalid: boolean;
   onChange: (id: number | null) => void;
 }
 
-function GroupDestination({ group, projects, disabled, onChange }: GroupDestinationProps) {
+function GroupDestination({ group, projects, disabled, invalid, onChange }: GroupDestinationProps) {
+  const issueId = useId();
   const current = projects.find((project) => project.id === group.projectId);
   const showSource = group.label && projectKey(group.label) !== projectKey(current?.title ?? "");
   const count = group.tasks.filter((task) => task.included).length;
@@ -273,7 +323,9 @@ function GroupDestination({ group, projects, disabled, onChange }: GroupDestinat
         <span className="max-w-[40%] truncate text-muted-foreground" title={group.label}>{group.label} →</span>
       )}
       <div className="min-w-0 flex-1 [&>button]:mt-0">
-        <ProjectPicker projects={projects} value={group.projectId} onChange={onChange} />
+        <ProjectPicker projects={projects} value={group.projectId} onChange={onChange}
+          invalid={invalid} describedBy={invalid ? issueId : undefined} />
+        {invalid && <p id={issueId} className={cn(issueText, "mt-1")}>Choose a destination for these tasks.</p>}
       </div>
       <span className="text-xs text-muted-foreground phone:text-sm">
         <span className="font-mono tabular-nums">{count}</span> {count === 1 ? "task" : "tasks"}
@@ -284,15 +336,23 @@ function GroupDestination({ group, projects, disabled, onChange }: GroupDestinat
 
 interface DraftRowProps {
   task: ReviewTask;
+  savedTags: SavedTag[];
   disabled: boolean;
+  titleInvalid: boolean;
+  estimateInvalid: boolean;
+  deadlineInvalid: "day" | "time" | null;
+  duplicateProject?: string;
+  duplicateDone: boolean;
   update: (patch: Partial<ReviewTask>) => void;
 }
 
-function DraftTimePicker({ value, onChange, disabled, number }: {
+function DraftTimePicker({ value, onChange, disabled, number, invalid, describedBy }: {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
   number: number;
+  invalid: boolean;
+  describedBy: string;
 }) {
   const [open, setOpen] = useState(false);
   const [hour, setHour] = useState("12");
@@ -314,7 +374,9 @@ function DraftTimePicker({ value, onChange, disabled, number }: {
     }}>
       <PopoverTrigger asChild>
         <button type="button" disabled={disabled} aria-label={`Task ${number} time: ${value ? display : "No time"}`}
-          className="flex h-8 items-center gap-1.5 rounded-lg bg-background/70 px-2 text-xs phone:h-12 phone:px-3 phone:text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+          data-invalid={invalid} aria-describedby={invalid ? describedBy : undefined}
+          className={cn("flex h-8 items-center gap-1.5 rounded-lg bg-background/70 px-2 text-xs phone:h-12 phone:px-3 phone:text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
+            invalid && invalidField)}>
           <Clock3 className="size-3.5 text-muted-foreground" />
           <span>{display}</span>
         </button>
@@ -350,9 +412,14 @@ function DraftTimePicker({ value, onChange, disabled, number }: {
   );
 }
 
-function DraftRow({ task, disabled, update }: DraftRowProps) {
+function DraftRow({ task, savedTags, disabled, update, titleInvalid, estimateInvalid, deadlineInvalid, duplicateProject, duplicateDone }: DraftRowProps) {
   const { number } = task;
-  const [showDeadline, setShowDeadline] = useState(!!task.day);
+  const [showDeadline, setShowDeadline] = useState(!!task.day || !!task.time);
+  const issueId = useId();
+  const titleIssueId = `${issueId}-title`;
+  const estimateIssueId = `${issueId}-estimate`;
+  const deadlineIssueId = `${issueId}-deadline`;
+  const duplicateId = `${issueId}-duplicate`;
   return (
     <div className="flex items-start gap-1 rounded-lg p-1 hover:bg-muted/60 focus-within:bg-muted">
       <Checkbox
@@ -367,10 +434,12 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
         <div className="flex items-center">
           <input
             aria-label={`Task ${number} title`}
+            aria-invalid={titleInvalid}
+            aria-describedby={titleInvalid ? titleIssueId : duplicateProject !== undefined ? duplicateId : undefined}
             value={task.title}
             onChange={(event) => update({ title: event.target.value })}
             placeholder="Task title"
-            className={cn(field, "h-10 font-medium phone:h-12")}
+            className={cn(field, "h-10 font-medium phone:h-12", titleInvalid && invalidField)}
           />
           {!showDeadline && task.included && (
             <button type="button" className={cn(quiet, "size-9 shrink-0 px-0 phone:size-12 phone:px-0")}
@@ -379,6 +448,12 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
             </button>
           )}
         </div>
+        {titleInvalid && <p id={titleIssueId} className={cn(issueText, "mt-1 px-2")}>Enter a task title.</p>}
+        {duplicateProject !== undefined && (
+          <p id={duplicateId} className="px-2 text-xs text-muted-foreground phone:text-sm">
+            Possible duplicate · {duplicateProject}{duplicateDone ? " · Completed" : ""}
+          </p>
+        )}
         <textarea
           aria-label={`Task ${number} notes`}
           value={task.notes}
@@ -388,21 +463,32 @@ function DraftRow({ task, disabled, update }: DraftRowProps) {
           className={cn(field, "block max-h-36 resize-none py-1 text-muted-foreground [field-sizing:content] focus:text-foreground sm:text-xs phone:text-base")}
         />
         <div className="flex flex-wrap items-center gap-1 px-1 pt-1 font-mono text-xs tabular-nums">
-          <label className="flex items-center gap-1 rounded-lg bg-background/70 px-2 py-1.5 phone:h-12 phone:gap-2 phone:px-3 phone:text-base focus-within:ring-2 focus-within:ring-primary/40">
+          <label className={cn("flex items-center gap-1 rounded-lg bg-background/70 px-2 py-1.5 phone:h-12 phone:gap-2 phone:px-3 phone:text-base focus-within:ring-2 focus-within:ring-primary/40",
+            estimateInvalid && "ring-1 ring-destructive/80 focus-within:ring-destructive/80")}>
             <Clock3 className="size-3.5 text-muted-foreground" />
             <input aria-label={`Task ${number} estimate`} className="w-[8ch] bg-transparent outline-none"
               placeholder="Estimate" value={task.estimate}
-              aria-invalid={!!task.estimate.trim() && parseLoggedMinutes(task.estimate) === null}
+              aria-invalid={estimateInvalid}
+              aria-describedby={estimateInvalid ? estimateIssueId : undefined}
               onChange={(event) => update({ estimate: event.target.value })} />
           </label>
           {showDeadline && <>
             <DatePicker label={`Task ${number} deadline`} value={task.day} placeholder="Add date"
               onChange={(day) => update({ day })} onClear={() => update({ day: "", time: "" })}
-              className="h-8 w-auto border-0 bg-background/70 px-2 text-xs shadow-none phone:h-12 phone:px-3 phone:text-sm" />
+              invalid={deadlineInvalid === "day"} describedBy={deadlineInvalid === "day" ? deadlineIssueId : undefined}
+              className={cn("h-8 w-auto border-0 bg-background/70 px-2 text-xs shadow-none phone:h-12 phone:px-3 phone:text-sm",
+                deadlineInvalid === "day" && invalidField)} />
             <DraftTimePicker number={number} value={task.time} disabled={disabled || !task.included || !task.day}
+              invalid={deadlineInvalid === "time"} describedBy={deadlineIssueId}
               onChange={(time) => update({ time })} />
           </>}
+          <TaskTagPicker label={`Task ${number} tags`} value={task.tags} savedTags={savedTags}
+            disabled={disabled || !task.included} onChange={(tags) => update({ tags })} />
         </div>
+        {estimateInvalid && <p id={estimateIssueId} className={cn(issueText, "mt-1 px-2")}>Use a duration like 3h or 45m.</p>}
+        {deadlineInvalid && <p id={deadlineIssueId} className={cn(issueText, "mt-1 px-2")}>
+          {deadlineInvalid === "day" ? "Choose a valid deadline date." : "Choose a valid time for this date."}
+        </p>}
       </fieldset>
     </div>
   );

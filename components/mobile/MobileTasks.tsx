@@ -30,6 +30,8 @@ import { isTaskOverdue, type Task } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 import MobileTasksSkeleton from "./MobileTasksSkeleton";
 import TaskTick from "./TaskTick";
+import { taskCompletionStyle, useTaskCompleting } from "@/components/tasks/task-actions";
+import completionStyles from "@/components/tasks/task-completion.module.css";
 
 const loadTaskSheet = () => import("./MobileTaskSheet");
 const MobileTaskSheet = dynamic(loadTaskSheet, { ssr: false });
@@ -222,15 +224,18 @@ function TaskItem({
   const [due, ...rest] = detail;
   const where = rest.filter(Boolean).join(" · ");
   const done = !!task.completedAt;
+  const completing = useTaskCompleting(task);
 
   return (
     <li
       ref={rowRef}
-      className={cn(
-        "flex min-h-16 items-center rounded-2xl transition-colors duration-500",
-        (active || added) && "bg-primary/12"
-      )}
+      className={cn(completionStyles.collapse, completing && completionStyles.collapsing)}
+      style={taskCompletionStyle}
     >
+      <div className={cn(
+        "flex min-h-16 min-w-0 items-center rounded-2xl transition-colors duration-500",
+        (active || added) && "bg-primary/12"
+      )}>
       <TaskTick task={task} />
       <button
         type="button"
@@ -238,7 +243,7 @@ function TaskItem({
         aria-label={`Open ${task.title}`}
         className="flex min-h-16 min-w-0 flex-1 touch-manipulation flex-col justify-center gap-0.5 rounded-xl px-1 py-2 text-left active:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary"
       >
-        <span className={cn("line-clamp-2 text-[1.0625rem] leading-snug break-words", done && "text-muted-foreground line-through")}>
+        <span className={cn("line-clamp-2 text-[1.0625rem] leading-snug break-words", (done || completing) && "text-muted-foreground line-through")}>
           {task.title}
         </span>
         {(due || where) && !done && (
@@ -267,6 +272,7 @@ function TaskItem({
             <Play className="size-5 fill-current" aria-hidden="true" />
           </button>
         ))}
+      </div>
     </li>
   );
 }

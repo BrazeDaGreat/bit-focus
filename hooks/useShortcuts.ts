@@ -67,7 +67,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { keys: ["S"], description: "Go to Settings", category: "Navigation", href: "/settings", action: "nav" },
   // ── Timer ──
   { keys: ["Space"], description: "Start / pause the timer", category: "Timer", action: "timer-toggle" },
-  { keys: ["Shift", "R"], description: "Reset the timer", category: "Timer", action: "timer-reset" },
+  { keys: ["Shift", "R"], description: "End the session", category: "Timer", action: "timer-reset" },
   { keys: ["+"], description: "Add 5 minutes (Pomodoro)", category: "Timer", action: "timer-extend" },
   { keys: ["N"], description: "Skip the break (Pomodoro)", category: "Timer", action: "timer-skip-break" },
   { keys: ["]"], description: "Next saved tag", category: "Timer", action: "tag-next" },

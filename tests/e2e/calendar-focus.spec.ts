@@ -194,6 +194,12 @@ test("remove a block tag and log untagged time on mobile", async ({ page }) => {
   await expect(page.locator("#edit-startDate")).toHaveText("Oct 26, 2026");
 });
 
+async function openTabletStats(page: Page) {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Stats" }).click();
+  await expect(page.getByRole("heading", { name: "Stats", exact: true })).toBeVisible();
+}
+
 test("review focus shares and manage saved tags on desktop and tablet", async ({ page }) => {
   await seed(page, "history");
   await page.goto("/");
@@ -224,8 +230,7 @@ test("review focus shares and manage saved tags on desktop and tablet", async ({
   await goal.press("Enter");
   await expect(goal).toHaveValue("1h 30m");
   await dialog.getByRole("button", { name: "Close" }).click();
-  // The dashboard's narrowest home: phones open on the timer instead.
-  await page.setViewportSize({ width: 768, height: 1024 });
+  await openTabletStats(page);
   await panel.getByRole("button", { name: "Manage tags" }).click();
   await expect(goal).toHaveValue("1h 30m");
   await dialog.getByLabel("Remove Study").click();
@@ -239,8 +244,10 @@ test("birth date allows a year jump, save and clearing without submitting", asyn
   await expect(page.locator("#settings-name")).toHaveValue("Calendar tester");
   const dob = page.locator("#settings-dob");
   await dob.click();
-  await page.locator(".rdp-years_dropdown").selectOption("1996");
-  await page.locator(".rdp-months_dropdown").selectOption("1");
+  await page.getByRole("combobox", { name: "Choose the Year" }).click();
+  await page.getByRole("option", { name: "1996", exact: true }).click();
+  await page.getByRole("combobox", { name: "Choose the Month" }).click();
+  await page.getByRole("option", { name: "Feb", exact: true }).click();
   await page.locator('[data-slot="calendar"] td:not(.rdp-outside) button').filter({ hasText: /^29$/ }).click();
   await expect(dob).toHaveText("Feb 29, 1996");
   await page.getByRole("button", { name: "Save profile" }).click();
@@ -270,7 +277,7 @@ test("daily focus and weekly review keep independent time windows", async ({ pag
   await expect(weekly.getByText("30m", { exact: true })).toBeVisible();
   await weekly.getByRole("button", { name: "Completed tasks" }).click();
   await expect(weekly.getByText("Publish notes")).toBeVisible();
-  await page.setViewportSize({ width: 768, height: 1024 });
+  await openTabletStats(page);
   for (const panel of [daily, tags, weekly]) {
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   }
@@ -297,7 +304,8 @@ test("Consistency selects a day, navigates years and opens the local Calendar da
   await panel.getByLabel("Previous year").click();
   await expect(panel.getByText("Longest streak")).toBeVisible();
   await expect(panel.getByText(/No focus recorded in 2025/)).toBeVisible();
-  await page.setViewportSize({ width: 768, height: 1024 });
+  await openTabletStats(page);
+  await panel.getByLabel("Previous year").click();
   await panel.getByLabel("Next year").click();
   await expect(panel.getByLabel("Next year")).toBeDisabled();
   await expect(day("2026-12-12")).toBeInViewport();

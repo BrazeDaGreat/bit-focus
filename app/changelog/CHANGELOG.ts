@@ -3,6 +3,29 @@
 export { VERSION } from "./version";
 
 const CHANGELOG = `
+## \`v0.26.4 (LTS)\` (2026-12-29) — Stabilization
+- The timer fades between focus, pause and break states while keeping the controls in place. The end button reads “Discard session” until you’ve focused for one minute, then “End & save”.
+- After a session saves, one summary shows your focus time, linked task, tag and gems credited. Routine updates and backup reminders wait until focus ends, even while paused.
+- Added 38 ambient sounds for a total of 56. Search for rain, wind, a quiet library or a purring cat. Selected sounds stay at the top with their names and volume controls. Sounds fade in and out when you toggle them or pause and resume the mix.
+- Completing a task checks it off, strikes through the title and gently closes the row. Undo a completion or deletion on desktop, tablet or phone, including inside task details.
+- Brain dump highlights invalid fields and lets you jump to the first issue. Drafts that match an existing task title show the project and ask before adding another copy.
+- Undo calendar moves, resizes, edits and deletions, including changes to repeating blocks. Dragging or resizing shows the proposed times and duration. Overlaps are highlighted and still allowed.
+- “Running late?” shows which blocks will move, their new times and any conflicts before you shift the day.
+- Notes remembers your reading position when switching pages. Open a body-text search result from Notes or the command palette to jump to the match and highlight it briefly.
+- Notes, task notes and the notepad now use the same save indicators. Offline edits still save on this device. If a share link can’t be copied, the link is selected for manual copying.
+- AI chat keeps partial replies after a connection failure. Choose “Retry response” to continue, even after reopening the conversation.
+- Gem balances count up and down as you earn and spend. Reward estimates show the focus tag and hourly rate used in the calculation.
+- Week in review highlights the largest increases and decreases in focus time by tag compared with the previous seven days. Charts share date formatting, hover feedback and range controls.
+- The command palette suggests recent pages and frequently used actions. Open dialogs keep shortcuts local and return keyboard focus to the opener when possible.
+- Phone drawers have a close button, clearer touch feedback and room for the keyboard. Drag the header to dismiss while scrolling the list or editing fields safely. Loading placeholders better match the timer, tasks, Notes and AI chat.
+- Added saved tag suggestions to Brain dump. Add or remove tags on each draft in Review tasks before saving.
+- Fixed: Pending focus sessions from different tabs no longer overwrite each other, and recovery data from the previous beta remains supported.
+- Fixed: Focus sessions, gems, and loan repayments save together, so a failed save can be retried without losing a session or crediting it twice.
+- Improved: Timer recovery handles damaged settings, invalid timestamps, and stale timer ticks more safely.
+- Fixed: The top-bar mini timer keeps its controls right-aligned and reserves space for calendar block labels to reduce layout shifts.
+- Fixed: Cache failures no longer prevent access when the network is available, and tablet Stats is available offline.
+- Technical: Updated regression checks for Notes, Calendar, Tasks, and tablet navigation. Added a release verification command and an LTS readiness checklist. Upgrade, live sync, real-device, Firefox, Safari, and full-day stability checks remain outstanding.
+
 ## \`v0.26.3-beta\` (2026-12-28) — Pocket Timer & Stability
 - Changed: Phones have a new, simpler interface with three tabs: Timer, Tasks and More. The app opens on the timer, and text and buttons are larger throughout. Desktop keeps its layout.
 - Changed: The phone timer shows large minutes, the task or tag you're focusing on and one main button. The screen fills from the bottom as time passes. While focus runs, only Pause, your task and Full screen stand out. Pause first to end a session; it's saved as before.

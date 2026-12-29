@@ -4,9 +4,10 @@ import { noteExtensions } from "@/lib/note-extensions";
 import { CodeBlockView, NoteImageView, ToggleView } from "./NodeViews";
 import { MathBlockView, MathInlineView } from "./MathBlockView";
 import { NoteLinkView } from "./NoteLinkView";
+import { SearchHighlight } from "./search-highlight";
 
 export function editableNoteExtensions(options: { placeholder?: string } = {}) {
-  return noteExtensions({ editable: true, placeholder: options.placeholder }).map((extension) => {
+  return [...noteExtensions({ editable: true, placeholder: options.placeholder }), SearchHighlight].map((extension) => {
     if (extension.name === "noteImage") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(NoteImageView) });
     if (extension.name === "noteLink") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(NoteLinkView, { as: "span" }) });
     if (extension.name === "codeBlock") return extension.extend({ addNodeView: () => ReactNodeViewRenderer(CodeBlockView, { contentDOMElementTag: "span" }) });

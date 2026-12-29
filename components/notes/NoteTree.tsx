@@ -48,6 +48,7 @@ import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { ProjectIconPicker } from "@/components/tasks/ProjectIconPicker";
 import { useNotes } from "@/hooks/useNotes";
 import { saveFailed } from "@/lib/save-error";
+import { createNoteSearchIndex, matchesNoteSearch, noteSearchSnippet } from "@/lib/note-search";
 import {
   ancestorsOf,
   buildTree,
@@ -789,7 +790,7 @@ function RenameInput({
   );
 }
 
-/** Flat list of title matches, each with a muted path of its ancestors. */
+/** Flat list of matches with their ancestor path and relevant body excerpt. */
 export function NoteSearchResults({
   notes,
   query,
@@ -799,30 +800,26 @@ export function NoteSearchResults({
   notes: Note[];
   query: string;
   selectedId?: number;
-  onOpen: (note: Note) => void;
+  onOpen: (note: Note, find?: string) => void;
 }) {
+  const [indexNotes] = useState(createNoteSearchIndex);
+  const indexed = useMemo(() => indexNotes(notes), [indexNotes, notes]);
   const matches = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    return notes
-      .filter(
-        (note) =>
-          !isTrashed(note) &&
-          !note.isTemplate &&
-          note.id != null &&
-          noteTitle(note).toLowerCase().includes(search),
-      )
+    return indexed
+      .filter(({ note, title, text }) => note.id != null && matchesNoteSearch(title, query, [text]))
       .sort(
         (a, b) =>
-          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          new Date(b.note.updatedAt).getTime() - new Date(a.note.updatedAt).getTime(),
       )
-      .map((note) => ({
+      .map(({ note, title, text }) => ({
         note,
+        snippet: matchesNoteSearch(title, query) ? "" : noteSearchSnippet(text, query),
         path: ancestorsOf(notes, note.id!)
           .filter((ancestor) => !isTrashed(ancestor))
           .map(noteTitle)
           .join(" / "),
       }));
-  }, [notes, query]);
+  }, [indexed, notes, query]);
 
   if (!matches.length)
     return (
@@ -831,21 +828,21 @@ export function NoteSearchResults({
           No pages match “{query.trim()}”
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Search looks at page titles. Try a shorter word.
+          Try a shorter word.
         </p>
       </div>
     );
 
   return (
     <ul aria-label="Search results" className="space-y-0.5">
-      {matches.map(({ note, path }) => {
+      {matches.map(({ note, path, snippet }) => {
         const selected = note.id === selectedId;
         return (
           <li key={note.id}>
             <button
               type="button"
               aria-current={selected ? "page" : undefined}
-              onClick={() => onOpen(note)}
+              onClick={() => onOpen(note, snippet ? query.trim() : undefined)}
               className={cn(
                 "flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary",
                 selected ? "bg-primary/12 text-primary" : "hover:bg-muted/50",
@@ -872,6 +869,7 @@ export function NoteSearchResults({
                     {path}
                   </span>
                 )}
+                {snippet && <span className="line-clamp-2 text-xs text-muted-foreground">{snippet}</span>}
               </span>
             </button>
           </li>

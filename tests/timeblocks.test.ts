@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocksAround, describeRecurrence, expandTimeblocks, pomodoroHint, templateBlockTimes, templateFromDay } from "../lib/timeblocks";
+import { blocksAround, describeRecurrence, expandTimeblocks, formatBlockInterval, overlappingTimeblocks, pomodoroHint, previewDayShift, templateBlockTimes, templateFromDay } from "../lib/timeblocks";
 import type { TimeBlock } from "../lib/db";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m);
@@ -56,4 +56,15 @@ test("templates round-trip a day's blocks to another day", () => {
   const { start, end } = templateBlockTimes(rows[0], at(29, 0));
   assert.equal(start.getTime(), at(29, 9).getTime());
   assert.equal(end.getTime(), at(29, 10, 30).getTime());
+});
+
+test("a shift across midnight warns about tomorrow's block, without flagging adjacent times", () => {
+  const late: TimeBlock = { uid: "late", tag: "Late", startTime: at(27, 23), endTime: at(27, 23, 45) };
+  const next: TimeBlock = { uid: "next", tag: "Next", startTime: at(28, 0, 15), endTime: at(28, 1) };
+  const extraHour: TimeBlock = { uid: "extra", tag: "Extra", startTime: at(28, 0, 45), endTime: at(28, 1, 30) };
+  const preview = previewDayShift([late, next, extraHour], 60, at(27, 22));
+  assert.deepEqual(preview.changes.map(({ before }) => before.key), ["late"]);
+  assert.deepEqual(preview.conflicts.map((pair) => pair.map(({ key }) => key)), [["late", "next"]]);
+  assert.deepEqual(overlappingTimeblocks([late, next, extraHour], at(28, 0), at(28, 0, 45)).map(({ key }) => key), ["next"]);
+  assert.equal(formatBlockInterval(at(27, 23, 30), at(28, 0, 15)), "Tue, Oct 27 · 11:30 PM–Wed, Oct 28 · 12:15 AM");
 });

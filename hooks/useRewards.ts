@@ -26,6 +26,7 @@ import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 import { sendMessage } from "@/lib/webhook";
 import { useConfig } from "@/hooks/useConfig";
 import type { FocusSession } from "@/hooks/useFocus";
+import type { CompletionRow, PendingCompletion } from "@/lib/timer-completion";
 import { rewardSettings, useRewardSettings } from "@/hooks/useRewardSettings";
 import {
   LEGACY_ICON_IDS,
@@ -98,13 +99,9 @@ interface RewardsState {
   // Balance
   /** Redeem an item at today's price, with an Undo toast. */
   redeem: (item: RewardItem) => Promise<RedeemResult>;
-  /**
-   * Credit a finished focus session at its tag's rate, repaying loans from it.
-   * Safe to call twice for one completion.
-   *
-   * @returns Hundredths credited (before repayments).
-   */
-  earn: (input: { seconds: number; tag?: string; completionId: string }) => Promise<number>;
+  /** Save new timer stretches, earnings and loan repayments atomically. */
+  saveTimerSessions: (sessions: CompletionRow[], completion?: PendingCompletion) =>
+    Promise<{ added: FocusSession[]; gemsEarned: number }>;
   /** Save a manual focus session and its earnings together. */
   saveRewardedSession: (session: FocusSession & { uid: string }) => Promise<{ id: number; amount: number }>;
   /** Delete a just-added manual session and reverse that save's ledger entries. */
@@ -439,13 +436,24 @@ export const useRewards = create<RewardsState>((set, get) => {
       return { ok: true, group };
     },
 
-    earn: async ({ seconds, tag, completionId }) => {
-      await get().ensureLoaded();
+    saveTimerSessions: async (sessions, completion) => {
+      // Secondary multitask sessions are recorded without a second reward.
+      const reward = completion && completion.points > 0 ? completion : null;
+      if (reward) await get().ensureLoaded();
       const settings = rewardSettings();
-      const rows = await db.transaction("rw", db.rewardLedger, () =>
-        writeEarnings(`earn-${completionId}`, seconds, tag, settings),
-      );
-      return publishEarnings(rows, settings);
+      const { added, earnings } = await db.transaction("rw", db.focus, db.rewardLedger, async () => {
+        const uids = sessions.map(row => row.uid);
+        const existing = new Set((await db.focus.where("uid").anyOf(uids).toArray()).map(row => row.uid));
+        const fresh = sessions.filter(row => !existing.has(row.uid));
+        if (!fresh.length) return { added: [], earnings: [] };
+        const ids = await db.focus.bulkAdd(fresh, { allKeys: true });
+        const added = fresh.map((row, i) => ({ ...row, id: ids[i] as number }));
+        const earnings = reward
+          ? await writeEarnings(`earn-${reward.id}`, reward.seconds, reward.tag, settings)
+          : [];
+        return { added, earnings };
+      });
+      return { added, gemsEarned: publishEarnings(earnings, settings) };
     },
 
     saveRewardedSession: async (session) => {

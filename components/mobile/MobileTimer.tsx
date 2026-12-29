@@ -20,6 +20,7 @@ import dynamic from "next/dynamic";
 import { AudioLines, ChartColumn, ChevronDown, Maximize, Pause, Play, SkipForward, Square } from "lucide-react";
 import { MobileDrawer } from "@/components/ui/mobile-drawer";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TIMER_STATE_ENTER } from "@/components/timer-motion";
 import { cyclePosition, phaseLabel, usePomoStatus, type TimerMode } from "@/hooks/PomoContext";
 import { useScreen } from "@/hooks/useScreen";
 import { useAmbience } from "@/hooks/useAmbience";
@@ -28,6 +29,7 @@ import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { useTimerResume } from "@/hooks/useTimerResume";
 import { humanMinutes } from "@/lib/timerRing";
+import type { SessionEndLabel } from "@/lib/timer-state";
 import { cn } from "@/lib/utils";
 import FocusTargetRow from "./FocusTargetRow";
 import MobileClock from "./MobileClock";
@@ -77,6 +79,7 @@ function TimerScreen(): JSX.Element {
   const { onBreak, onClock, inSession, begin } = target;
   const [fullScreen, setFullScreen] = useState(false);
   const paused = onClock && !state.isRunning;
+  const startLabel = state.isRunning ? "Pause" : paused ? "Resume" : onBreak ? "Start break" : "Start";
 
   useEffect(() => {
     void useTasks.getState().ensureLoaded();
@@ -112,18 +115,16 @@ function TimerScreen(): JSX.Element {
             "bg-primary text-primary-foreground transition-transform duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
           )}
         >
-          {state.isRunning ? <Pause className="size-6 fill-current" aria-hidden="true" /> : <Play className="size-6 fill-current" aria-hidden="true" />}
-          {state.isRunning ? "Pause" : paused ? "Resume" : onBreak ? "Start break" : "Start"}
+          <TimerPrimaryContent label={startLabel} />
         </button>
-        <div className="grid auto-cols-fr grid-flow-col gap-2">
-          {onBreak ? (
-            <QuietButton icon={<SkipForward className="fill-current" />} onClick={reset}>Skip break</QuietButton>
-          ) : (
-            paused && inSession && <QuietButton icon={<Square className="scale-75 fill-current" />} onClick={reset}>End session</QuietButton>
+        <div className="grid h-13 grid-cols-2 gap-2 wide:h-12">
+          {state.endLabel && (onBreak || (paused && inSession)) && (
+            <TimerEndButton label={state.endLabel} onClick={reset} />
           )}
           <QuietButton
             icon={<Maximize />}
             bare={state.isRunning}
+            className="col-start-2"
             onClick={() => setFullScreen(true)}
             onPointerEnter={() => void loadFullScreen().catch(() => {})}
           >
@@ -134,6 +135,30 @@ function TimerScreen(): JSX.Element {
 
       {fullScreen && <FullScreenTimer onClose={() => setFullScreen(false)} onStart={begin} />}
     </div>
+  );
+}
+
+export function TimerPrimaryContent({ label }: { label: "Pause" | "Resume" | "Start break" | "Start" }) {
+  const Icon = label === "Pause" ? Pause : Play;
+  return (
+    <span key={label} className={cn("flex items-center gap-3", TIMER_STATE_ENTER)}>
+      <Icon className="size-6 fill-current" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+export function TimerEndButton({ label, onClick }: { label: SessionEndLabel; onClick: () => void }) {
+  return (
+    <QuietButton
+      className={cn("col-start-1", TIMER_STATE_ENTER)}
+      icon={label === "Skip break"
+        ? <SkipForward className="fill-current" aria-hidden="true" />
+        : <Square className="scale-75 fill-current" aria-hidden="true" />}
+      onClick={onClick}
+    >
+      <span key={label} className={TIMER_STATE_ENTER}>{label}</span>
+    </QuietButton>
   );
 }
 
@@ -157,7 +182,7 @@ export function useSpaceToBegin(begin: () => void, onClock: boolean): void {
 export function ModeSwitch(): JSX.Element {
   const { state, setMode } = usePomoStatus();
   return (
-    <div role="group" aria-label="Timer mode" className="grid h-14 w-full grid-cols-2 gap-1 rounded-2xl bg-muted/60 p-1">
+    <div role="group" aria-label="Timer mode" className={cn("grid h-14 w-full grid-cols-2 gap-1 rounded-2xl bg-muted/60 p-1", TIMER_STATE_ENTER)}>
       {MODES.map(({ mode, label }) => (
         <button
           key={mode}
@@ -238,13 +263,15 @@ export function SessionState(): JSX.Element {
   const { current, total } = cyclePosition(state);
 
   return (
-    <p className="flex items-center gap-2.5 text-lg font-medium">
+    <p className={cn("flex items-center gap-2.5 text-lg font-medium", TIMER_STATE_ENTER)}>
       <span
-        className={cn("size-2.5 rounded-full", state.isRunning ? "motion-safe:animate-pulse" : "opacity-40")}
+        className={cn("size-2.5 rounded-full motion-safe:transition-colors", state.isRunning ? "motion-safe:animate-pulse" : "opacity-40")}
         style={{ backgroundColor: onBreak ? "var(--chart-2)" : "var(--primary)" }}
         aria-hidden="true"
       />
-      {onBreak ? phaseLabel(state) : state.isRunning ? "Focusing" : "Paused"}
+      <span key={`${state.phase}:${state.isRunning}`} className={TIMER_STATE_ENTER}>
+        {onBreak ? phaseLabel(state) : state.isRunning ? "Focusing" : "Paused"}
+      </span>
       {state.mode === "pomodoro" && !onBreak && (
         <span className="font-mono text-base font-normal tabular-nums text-muted-foreground">
           <span className="sr-only">Pomodoro </span>
@@ -265,7 +292,7 @@ export function TimerNote({ standard = null }: { standard?: ReactNode }): ReactN
   if (!state.isRunning && state.hasElapsed && awaySeconds !== null) {
     const minutes = Math.round(awaySeconds / 60);
     return (
-      <p role="status" className="text-sm text-balance text-muted-foreground">
+      <p role="status" className={cn("text-sm leading-tight text-balance text-muted-foreground", TIMER_STATE_ENTER)}>
         Paused when the page closed.
         {minutes > 0 && ` You were away for ${humanMinutes(minutes)}; that time isn't counted.`}
       </p>
@@ -302,12 +329,14 @@ export function QuietButton({
   icon,
   bare = false,
   children,
+  className,
   ...props
 }: {
   icon: JSX.Element;
   /** Drops the fill, for while focus runs. */
   bare?: boolean;
   children: ReactNode;
+  className?: string;
   onClick: () => void;
   onPointerEnter?: () => void;
 }): JSX.Element {
@@ -316,8 +345,9 @@ export function QuietButton({
       type="button"
       {...props}
       className={cn(
-        "flex h-13 touch-manipulation items-center justify-center gap-2 rounded-2xl text-base font-medium transition-colors duration-150 active:bg-muted focus-visible:outline-2 focus-visible:outline-primary wide:h-12 [&>svg]:size-5",
-        bare ? "text-muted-foreground" : "bg-muted/60"
+        "flex h-13 min-w-0 touch-manipulation items-center justify-center gap-1.5 rounded-2xl px-1 text-sm leading-tight font-medium motion-safe:transition-colors motion-safe:duration-150 active:bg-muted focus-visible:outline-2 focus-visible:outline-primary wide:h-12 [&>svg]:size-5 [&>svg]:shrink-0",
+        bare ? "text-muted-foreground" : "bg-muted/60",
+        className,
       )}
     >
       {icon}

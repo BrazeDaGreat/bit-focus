@@ -78,12 +78,20 @@ test("opens on the timer, runs a picked task, and saves the session against it",
 
   await button(page, "Start").click();
   await expect(page.getByRole("group", { name: "Timer mode" })).toHaveCount(0);
-  await expect(button(page, "End session")).toHaveCount(0);
+  await expect(button(page, "End & save")).toHaveCount(0);
+  await expect(button(page, "Discard session")).toHaveCount(0);
   await letPass(page, 3);
   await expect(clock(page)).toHaveText(/^03:0\d$/);
   await button(page, "Pause").click();
   await expect(page.getByText("Paused", { exact: true })).toBeVisible();
-  await button(page, "End session").click();
+  await button(page, "End & save").click();
+
+  const summary = page.locator("[data-sonner-toast]").filter({ hasText: "Focus session saved" });
+  await expect(summary).toHaveCount(1);
+  await expect(summary).toContainText("3m");
+  await expect(summary).toContainText("Write essay");
+  await expect(summary).toContainText("#Reading");
+  await expect(summary).toContainText("+0.05 gems");
 
   await expect.poll(async () => (await rows<StoredSession>(page, "focus")).length).toBe(1);
   const [session] = await rows<StoredSession>(page, "focus");
@@ -109,8 +117,41 @@ test("choosing another task while running saves the first one once", async ({ pa
   await expect.poll(async () => (await rows<StoredSession>(page, "focus")).map((s) => s.taskUid)).toEqual(["essay"]);
   await letPass(page, 2);
   await button(page, "Pause").click();
-  await button(page, "End session").click();
+  await button(page, "End & save").click();
   await expect.poll(async () => (await rows<StoredSession>(page, "focus")).map((s) => s.taskUid)).toEqual(["essay", "starred"]);
+});
+
+test("discarding and completing sessions leave the phone controls in place", async ({ page }) => {
+  await seed(page);
+  await page.evaluate(() => {
+    localStorage.setItem("pomodoroSettings", JSON.stringify({ focusDuration: 1, breakDuration: 5 }));
+  });
+  await page.goto("/");
+  await page.clock.install();
+  const fullScreen = button(page, "Full screen");
+  await expect(fullScreen).toBeVisible();
+  const bounds = await fullScreen.boundingBox();
+  await button(page, "Start").click();
+  await page.clock.fastForward(20_000);
+  await button(page, "Pause").click();
+  await expect(button(page, "Discard session")).toBeVisible();
+  expect(await fullScreen.boundingBox()).toEqual(bounds);
+  await button(page, "Discard session").click();
+  await expect.poll(() => rows(page, "focus")).toHaveLength(0);
+  expect(await fullScreen.boundingBox()).toEqual(bounds);
+
+  await button(page, "Pomodoro").click();
+  await button(page, "Start").click();
+  await page.clock.fastForward(61_000);
+  await expect(button(page, "Skip break")).toBeVisible();
+  expect(await fullScreen.boundingBox()).toEqual(bounds);
+  const toasts = page.locator("[data-sonner-toast]");
+  await expect(toasts).toHaveCount(1);
+  await expect(toasts.first()).toContainText("Pomodoro complete");
+  await expect(toasts.first()).toContainText("+0.02 gems");
+  await button(page, "Skip break").click();
+  await expect(button(page, "Start")).toBeVisible();
+  expect(await fullScreen.boundingBox()).toEqual(bounds);
 });
 
 test("a tag chosen over a task runs without that task", async ({ page }) => {
@@ -122,7 +163,7 @@ test("a tag chosen over a task runs without that task", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Study", exact: true }).click();
   await letPass(page, 2);
   await button(page, "Pause").click();
-  await button(page, "End session").click();
+  await button(page, "End & save").click();
   await expect.poll(async () => (await rows<StoredSession>(page, "focus")).map((s) => [s.tag, s.taskUid])).toEqual([["Reading", "essay"], ["Study", undefined]]);
 });
 

@@ -10,7 +10,8 @@
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useQuietFocus } from "@/hooks/useQuietFocus";
 import { toast } from "sonner";
 import { RefreshCw } from "lucide-react";
 import { reloadApp } from "@/lib/app-reload";
@@ -20,6 +21,32 @@ import { applyUpdate, createUpdateCheck, watchForUpdate } from "@/lib/sw-update"
  * Renders nothing.
  */
 export default function UpdateNotice(): null {
+  const quiet = useQuietFocus();
+  const [ready, setReady] = useState<ServiceWorkerRegistration | null>(null);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (quiet) {
+      toast.dismiss("app-update");
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!ready.waiting) return;
+      toast("Update ready", {
+        id: "app-update",
+        icon: <RefreshCw className="size-4" />,
+        duration: Infinity,
+        closeButton: true,
+        onDismiss: () => setReady(null),
+        action: {
+          label: "Reload",
+          onClick: () => applyUpdate(ready, navigator.serviceWorker, reloadApp),
+        },
+      });
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [ready, quiet]);
+
   useEffect(() => {
     // Only production builds get a service worker: in development it would
     // cache hot-reloaded chunks and serve stale code.
@@ -35,17 +62,7 @@ export default function UpdateNotice(): null {
       .then((registration) => {
         if (!active) return;
         const unwatch = watchForUpdate(registration, container, () => {
-          toast("Update ready", {
-            id: "app-update",
-            icon: <RefreshCw className="size-4" />,
-            duration: Infinity,
-            // Closing it is fine: the next visit offers the update again.
-            closeButton: true,
-            action: {
-              label: "Reload",
-              onClick: () => applyUpdate(registration, container, reloadApp),
-            },
-          });
+          setReady(registration);
         });
         const check = createUpdateCheck(registration);
         const onVisibility = () =>

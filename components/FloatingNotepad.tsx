@@ -62,7 +62,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useNotepad } from "@/hooks/useNotepad";
+import { useNotepad, useNotepadSaveStatus } from "@/hooks/useNotepad";
+import { SaveStatusIndicator } from "@/components/SaveStatusIndicator";
 import { useConfig } from "@/hooks/useConfig";
 import { makeTaskFromJot } from "@/components/notepad/jot-task";
 import { KeyboardKey } from "./ui/keyboard-key";
@@ -192,6 +193,7 @@ function useVisualViewport(enabled: boolean) {
  */
 export default function FloatingNotepad({ hideTrigger = false }: { hideTrigger?: boolean }): JSX.Element {
   const content = useNotepad((s) => s.content);
+  const saveStatus = useNotepadSaveStatus((s) => s.status);
   const setContent = useNotepad((s) => s.setContent);
   const clearContent = useNotepad((s) => s.clearContent);
   const processCalculation = useNotepad((s) => s.processCalculation);
@@ -667,6 +669,8 @@ export default function FloatingNotepad({ hideTrigger = false }: { hideTrigger?:
           </div>
 
           <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
+            <SaveStatusIndicator status={saveStatus} className="text-[11px]"
+              detail={saveStatus === "error" ? "Keep this tab open to retain your changes." : undefined} />
             {lineCount > 0 && (
               <span className="truncate whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
                 {jotCounts.total > 0 && (

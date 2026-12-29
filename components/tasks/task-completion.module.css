@@ -1,0 +1,30 @@
+.collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+:global(body):has(.undoNotice) :global(.task-undo-toast) {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collapsing {
+    animation: complete-row var(--task-completion-duration) ease-in-out both;
+  }
+
+  .collapsing > :first-child {
+    min-height: 0;
+    overflow: clip;
+  }
+
+  @keyframes complete-row {
+    0%, 36% {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    94%, 100% {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+}

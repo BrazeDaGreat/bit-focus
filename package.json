@@ -1,6 +1,6 @@
 {
   "name": "bit-focus",
-  "version": "0.26.3-beta",
+  "version": "0.26.4",
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "test": "tsx --test \"tests/*.test.ts\"",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "check:release": "pnpm test && pnpm build && playwright test --config playwright.release.config.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.64",

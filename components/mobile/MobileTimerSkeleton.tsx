@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { TIMER_CLOCK, TIMER_CONTROLS, TIMER_NOTE, TIMER_PRIMARY, TIMER_SCREEN, TIMER_TOP } from "./timer-layout";
+import { TIMER_CLOCK, TIMER_CONTROLS, TIMER_NOTE, TIMER_PRIMARY, TIMER_SCREEN, TIMER_TARGET, TIMER_TOP } from "./timer-layout";
 
 const PULSE = "bg-muted/60 animate-none motion-safe:animate-pulse";
 
@@ -17,7 +17,7 @@ export default function MobileTimerSkeleton(): JSX.Element {
       </div>
       <div className={TIMER_CONTROLS}>
         <div className={TIMER_NOTE} />
-        <Skeleton className={cn("h-16 rounded-2xl", PULSE)} />
+        <Skeleton className={cn("rounded-2xl", TIMER_TARGET, PULSE)} />
         <Skeleton className={cn(TIMER_PRIMARY, PULSE)} />
         <Skeleton className={cn("h-13 rounded-2xl wide:h-12", PULSE)} />
       </div>

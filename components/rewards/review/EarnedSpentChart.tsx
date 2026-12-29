@@ -10,6 +10,8 @@
 
 import { type JSX } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { format, parseISO } from "date-fns";
+import { chartCursor, chartTooltipStyle } from "@/lib/statistics";
 import { formatGems } from "@/lib/rewards";
 
 export interface WeekDatum {
@@ -29,6 +31,7 @@ export default function EarnedSpentChart({ data }: { data: WeekDatum[] }): JSX.E
           tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
           tickLine={false}
           axisLine={false}
+          tickFormatter={(value: string) => format(parseISO(value), "MMM d")}
         />
         <YAxis
           tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
@@ -39,16 +42,11 @@ export default function EarnedSpentChart({ data }: { data: WeekDatum[] }): JSX.E
           tickFormatter={(v: number) => formatGems(v)}
         />
         <Tooltip
-          cursor={{ fill: "var(--muted)", opacity: 0.5 }}
-          contentStyle={{
-            fontSize: 12,
-            backgroundColor: "var(--card)",
-            border: "1px solid var(--border)",
-            borderRadius: 12,
-            color: "var(--foreground)",
-          }}
+          cursor={chartCursor}
+          contentStyle={chartTooltipStyle}
           labelStyle={{ color: "var(--muted-foreground)" }}
-          labelFormatter={(label: string) => `Week of ${label}`}
+          itemStyle={{ color: "var(--foreground)" }}
+          labelFormatter={(label) => `Week of ${format(parseISO(String(label)), "EEE, MMM d, yyyy")}`}
           formatter={(v: number, name: string) => [`${formatGems(v)} gems`, name === "earned" ? "Earned" : "Spent"]}
         />
         <Bar dataKey="earned" fill="var(--chart-1)" radius={[3, 3, 0, 0]} maxBarSize={14} />

@@ -32,7 +32,14 @@ import { useCurrentBlock } from "@/hooks/useCurrentBlock";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import type { TimeBlock } from "@/lib/db";
 import { taskDeadline, type Task } from "@/lib/tasks";
-import { expandTimeblocks, type TimeblockOccurrence } from "@/lib/timeblocks";
+import {
+  expandTimeblocks,
+  previewDayShift,
+  remainingDayBlocks,
+  timeblockOverlapPairs,
+  type DayShiftPreview,
+  type TimeblockOccurrence,
+} from "@/lib/timeblocks";
 import { cn, getTagColor } from "@/lib/utils";
 import LoadError from "@/components/LoadError";
 import { saveFailed } from "@/lib/save-error";
@@ -48,7 +55,8 @@ import type { EditorTarget } from "@/components/calendar/block-editor";
 import { SeriesChoice } from "@/components/calendar/series-choice";
 import { CalendarSkeleton } from "@/components/calendar/calendar-skeleton";
 import { AnchoredPanel } from "@/components/calendar/anchored-panel";
-import { editCalendarOccurrence } from "@/components/calendar/occurrence-actions";
+import { deleteCalendarOccurrence, editCalendarOccurrence } from "@/components/calendar/occurrence-actions";
+import { DayShiftDialog } from "@/components/calendar/day-shift-dialog";
 import {
   DEFAULT_DISPLAY,
   QUIET,
@@ -85,6 +93,7 @@ interface PendingMove {
   occurrence: TimeblockOccurrence;
   updates: Partial<TimeBlock>;
   point: Point;
+  action: "move" | "resize";
 }
 
 function CalendarWorkspace() {
@@ -100,8 +109,7 @@ function CalendarWorkspace() {
   const loadingTimeblocks = useTimeblocks((s) => s.loadingTimeblocks);
   const blocksFailed = useTimeblocks((s) => s.loadError !== null && s.timeblocks.length === 0);
   const addTimeblock = useTimeblocks((s) => s.addTimeblock);
-  const removeOccurrence = useTimeblocks((s) => s.removeOccurrence);
-  const { now, current, next, startOccurrence } = useCurrentBlock();
+  const { now, startOccurrence } = useCurrentBlock();
   const {
     state: { pomodoroSettings },
   } = usePomoStatus();
@@ -125,6 +133,7 @@ function CalendarWorkspace() {
   const optionsButton = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
+  const [shiftPreview, setShiftPreview] = useState<{ preview: DayShiftPreview; returnFocus?: HTMLElement | null } | null>(null);
   const [moving, setMoving] = useState(false);
   const [manualOccurrence, setManualOccurrence] = useState<TimeblockOccurrence | null>(null);
   const [selectedSession, setSelectedSession] = useState<FocusSession | null>(
@@ -174,11 +183,11 @@ function CalendarWorkspace() {
   useEffect(() => {
     function beginGesture() {
       // Keep this value for the entire gesture, even after outside-down dismisses a panel.
-      ignoreSelectionGesture.current = !!editor || !!pendingMove || !!manualOccurrence || !!selectedSession || !!menu || templatePanelOpen;
+      ignoreSelectionGesture.current = !!editor || !!pendingMove || !!shiftPreview || !!manualOccurrence || !!selectedSession || !!menu || templatePanelOpen;
     }
     window.addEventListener("pointerdown", beginGesture, true);
     return () => window.removeEventListener("pointerdown", beginGesture, true);
-  }, [editor, pendingMove, manualOccurrence, selectedSession, menu, templatePanelOpen]);
+  }, [editor, pendingMove, shiftPreview, manualOccurrence, selectedSession, menu, templatePanelOpen]);
   useEffect(() => {
     void useTasks.getState().ensureLoaded();
     void useProjects.getState().ensureLoaded();
@@ -230,7 +239,7 @@ function CalendarWorkspace() {
         )
       )
         return;
-      if (editor || pendingMove || manualOccurrence || selectedSession || menu || templatePanelOpen) return;
+      if (editor || pendingMove || shiftPreview || manualOccurrence || selectedSession || menu || templatePanelOpen) return;
       const key = event.key.toLowerCase();
       if (key === "d") setView("day");
       else if (key === "w") setView("week");
@@ -247,7 +256,7 @@ function CalendarWorkspace() {
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [view, editor, pendingMove, manualOccurrence, selectedSession, menu, templatePanelOpen]);
+  }, [view, editor, pendingMove, shiftPreview, manualOccurrence, selectedSession, menu, templatePanelOpen]);
 
   const range = useMemo(() => periodRange(date, view), [date, view]);
   const visibleRange = useMemo(() => renderRange(date, view), [date, view]);
@@ -255,6 +264,7 @@ function CalendarWorkspace() {
     () => expandTimeblocks(timeblocks, visibleRange.start, visibleRange.end),
     [timeblocks, visibleRange],
   );
+  const canShift = useMemo(() => remainingDayBlocks(timeblocks, now).length > 0, [timeblocks, now]);
   const openTasks = useMemo(
     () =>
       tasks.filter(
@@ -299,6 +309,12 @@ function CalendarWorkspace() {
         !filters.hiddenTags.includes(session.tag),
     );
   }, [filters.sessions, filters.hiddenTags, focusSessions, visibleRange]);
+  const blockTitle = useCallback((occurrence: TimeblockOccurrence) =>
+    (occurrence.block.taskUid && tasks.find((task) => task.uid === occurrence.block.taskUid && !task.deletedAt)?.title) ||
+    occurrence.block.title || occurrence.block.tag || "Time block", [tasks]);
+  const overlappingKeys = useMemo(() => new Set(
+    timeblockOverlapPairs(occurrences).flatMap(([first, second]) => [first.key, second.key]),
+  ), [occurrences]);
   const events = useMemo(() => {
     const result: CalendarEvent[] = [];
     const visible = (tag: string) => !filters.hiddenTags.includes(tag);
@@ -307,19 +323,14 @@ function CalendarWorkspace() {
         if (!visible(occurrence.block.tag)) continue;
         result.push({
           id: `block:${occurrence.key}`,
-          title:
-            tasks.find(
-              (task) =>
-                task.uid === occurrence.block.taskUid && !task.deletedAt,
-            )?.title ||
-            occurrence.block.title ||
-            occurrence.block.tag || "Time block",
+          title: blockTitle(occurrence),
           start: occurrence.start,
           end: occurrence.end,
           tag: occurrence.block.tag,
           color: getTagColor(savedTags, occurrence.block.tag)[0],
           kind: "block",
           occurrence,
+          overlapping: overlappingKeys.has(occurrence.key),
         });
       }
     if (view !== "month")
@@ -369,6 +380,8 @@ function CalendarWorkspace() {
   }, [
     editor,
     occurrences,
+    blockTitle,
+    overlappingKeys,
     view,
     visibleSessions,
     openTasks,
@@ -436,24 +449,28 @@ function CalendarWorkspace() {
         ...extras,
         ...attribution,
       });
+      toast.success("Block planned");
     }
-    toast.success(editor.occurrence ? "Block updated" : "Block planned");
+  }
+  function openShiftPreview(minutes: number, returnFocus?: HTMLElement | null) {
+    setShiftPreview({ preview: previewDayShift(useTimeblocks.getState().timeblocks, minutes, new Date()), returnFocus });
   }
   const moveBlock = useCallback(
-    ({ event, start, end, isAllDay }: EventInteractionArgs<CalendarEvent>) => {
+    ({ event, start, end, isAllDay }: EventInteractionArgs<CalendarEvent>, action: PendingMove["action"]) => {
       if (!event.occurrence || isAllDay) return;
       const updates = { startTime: new Date(start), endTime: new Date(end) };
-      if (updates.endTime <= updates.startTime) return;
+      if (!(updates.endTime > updates.startTime) || (+updates.startTime === +event.start && +updates.endTime === +event.end)) return;
       if (event.occurrence.recurring)
         setPendingMove({
           occurrence: event.occurrence,
           updates,
           point: { ...pointer.current },
+          action,
         });
       else {
         const occurrence = event.occurrence;
         const move = () =>
-          void editCalendarOccurrence(occurrence, updates, "this").catch(
+          void editCalendarOccurrence(occurrence, updates, "this", action).catch(
             (error) => saveFailed("the new time", error, move),
           );
         move();
@@ -469,6 +486,7 @@ function CalendarWorkspace() {
         pendingMove.occurrence,
         pendingMove.updates,
         scope,
+        pendingMove.action,
       );
       setPendingMove(null);
     } catch (error) {
@@ -529,7 +547,7 @@ function CalendarWorkspace() {
     }
   }
   function selectSlot(slot: SlotInfo) {
-    if (editor || pendingMove || manualOccurrence || selectedSession || menu || templatePanelOpen || ignoreSelectionGesture.current || view === "month") return;
+    if (editor || pendingMove || shiftPreview || manualOccurrence || selectedSession || menu || templatePanelOpen || ignoreSelectionGesture.current || view === "month") return;
     const point = slot.box ? { x: slot.box.clientX, y: slot.box.clientY } : { ...pointer.current };
     const rect = slot.bounds
       ? { left: slot.bounds.left, top: slot.bounds.top, right: slot.bounds.right, bottom: slot.bounds.bottom }
@@ -570,7 +588,8 @@ function CalendarWorkspace() {
         draggedTaskRef.current = task;
         setDraggedTask(task);
       }}
-      canShift={isSameDay(date, now) && (!!current || !!next)}
+      canShift={isSameDay(date, now) && canShift}
+      onShiftPreview={openShiftPreview}
       review={review}
     />
   );
@@ -580,6 +599,7 @@ function CalendarWorkspace() {
       onPointerEnter={preloadEditors}
       onContextMenu={(event) => {
         event.preventDefault();
+        if (shiftPreview) return;
         const target = contextTarget.current || { kind: "slot" as const, day: date, time: null };
         contextTarget.current = null;
         const eventElement = (event.target as HTMLElement).closest(".rbc-event");
@@ -638,6 +658,7 @@ function CalendarWorkspace() {
           view={view}
           zoom={zoom}
           events={events}
+          timeblocks={timeblocks}
           settings={pomodoroSettings}
           loading={loadingFocusSessions || loadingTimeblocks}
           highlight={highlight}
@@ -648,7 +669,7 @@ function CalendarWorkspace() {
           onSlot={selectSlot}
           onMove={moveBlock}
           onSelect={(event, details) => {
-            if (ignoreSelectionGesture.current || editor || pendingMove || templatePanelOpen) return;
+            if (ignoreSelectionGesture.current || editor || pendingMove || shiftPreview || templatePanelOpen) return;
             if (event.kind === "deadline") openTask(event.taskUid || "");
             else if (event.sessions?.length === 1) setSelectedSession(event.sessions[0]);
             else if (event.occurrence || event.sessions) {
@@ -675,7 +696,7 @@ function CalendarWorkspace() {
       </div>
       <CalendarMenu
         menu={menu} onClose={() => setMenu(null)} onPanelChange={setTemplatePanelOpen}
-        view={view} now={now} canShift={!!current || !!next}
+        view={view} now={now} canShift={canShift} onShiftPreview={openShiftPreview}
         tasks={openTasks.filter((task) => !plannedTasks.has(task.uid || ""))}
         tags={tags} savedTags={savedTags.map((tag) => ({ tag: tag.t, color: getTagColor(savedTags, tag.t)[0] }))}
         filters={filters} onFilters={setFilters} zoom={zoom} onZoom={setZoom} display={display} onDisplay={setDisplay}
@@ -697,12 +718,7 @@ function CalendarWorkspace() {
             setEditor(null);
             setManualOccurrence(occurrence);
           }}
-          onDelete={async (scope) => {
-            if (editor.occurrence) {
-              await removeOccurrence(editor.occurrence, scope);
-              toast.success("Block deleted");
-            }
-          }}
+          onDelete={async (scope) => { if (editor.occurrence) await deleteCalendarOccurrence(editor.occurrence, scope); }}
           onStart={() => {
             if (editor.occurrence) startOccurrence(editor.occurrence);
             setEditor(null);
@@ -716,7 +732,7 @@ function CalendarWorkspace() {
           onClose={() => {
             if (!moving) setPendingMove(null);
           }}
-          label="Move repeating block"
+          label={pendingMove.action === "resize" ? "Resize repeating block" : "Move repeating block"}
         >
           <SeriesChoice
             action="Apply this time change to…"
@@ -725,6 +741,14 @@ function CalendarWorkspace() {
             onCancel={() => setPendingMove(null)}
           />
         </AnchoredPanel>
+      )}
+      {shiftPreview && (
+        <DayShiftDialog
+          initialPreview={shiftPreview.preview}
+          blockTitle={blockTitle}
+          returnFocus={shiftPreview.returnFocus}
+          onClose={() => setShiftPreview(null)}
+        />
       )}
       {manualOccurrence && (
         <ManualSessionDialog

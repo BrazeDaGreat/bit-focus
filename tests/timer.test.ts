@@ -10,13 +10,16 @@ import {
   INITIAL_STATE,
   SHORT_PAUSE_MS,
   isFocusTime,
+  normalizeSettings,
   pomoReducer,
   segmentsSeconds,
+  sessionEndLabel,
   sessionSegments,
   type PomoAction,
   type PomoState,
 } from "../lib/timer-state";
 import {
+  COMPLETION_ENTRY_PREFIX,
   COMPLETION_JOURNAL_KEY,
   CompletionQueue,
   completionRows,
@@ -46,6 +49,8 @@ function stretch(state: PomoState, start: number, pause: number): PomoState {
 
 class MemoryStorage implements JournalStorage {
   map = new Map<string, string>();
+  get length() { return this.map.size; }
+  key(index: number) { return [...this.map.keys()][index] ?? null; }
   failWrites = false;
   getItem(key: string) { return this.map.get(key) ?? null; }
   setItem(key: string, value: string) {
@@ -72,7 +77,7 @@ function fakeDb() {
       for (const row of batch) {
         if (!rows.has(row.uid)) { rows.set(row.uid, row); inserted++; }
       }
-      return inserted;
+      return { inserted, gemsEarned: 0 };
     },
   };
 }
@@ -88,6 +93,17 @@ function sampleCompletion(id = "c1") {
 }
 
 // ── Active-only stretches ────────────────────────────────────────────────
+
+test("the ending action follows active time across a pause, including the exact minute", () => {
+  assert.equal(sessionEndLabel(INITIAL_STATE, T0), null);
+  const paused = stretch(INITIAL_STATE, T0, T0 + 59_800);
+  const resumeAt = T0 + 80_000;
+  assert.equal(sessionEndLabel(paused, resumeAt), "Discard session");
+  const running = run(paused, { type: "START", payload: { startTime: resumeAt - 59_000, now: resumeAt } });
+  assert.equal(sessionEndLabel(running, resumeAt + 199), "Discard session");
+  assert.equal(sessionEndLabel(running, resumeAt + 200), "End & save");
+  assert.equal(sessionEndLabel({ ...running, mode: "pomodoro", phase: "break" }, resumeAt + 200), "Skip break");
+});
 
 test("a short pause joins stretches without counting the pause", () => {
   let s = stretch(INITIAL_STATE, T0, T0 + 10 * MIN);
@@ -139,6 +155,12 @@ test("overlapping stretches are not counted twice", () => {
 
 // ── Mode switching and breaks ────────────────────────────────────────────
 
+test("damaged settings fall back individually before rendering the Pomodoro cycle", () => {
+  assert.deepEqual(normalizeSettings({
+    focusDuration: Infinity, breakDuration: 7, longBreakDuration: -1, longBreakInterval: 1e10,
+  }), { focusDuration: 25, breakDuration: 7, longBreakDuration: 15, longBreakInterval: 4 });
+});
+
 test("switching mode starts the new mode from zero, running only if it was", () => {
   const paused = stretch(INITIAL_STATE, T0, T0 + 10 * MIN);
   // The provider saves the paused focus first; it is all still there to save.
@@ -183,11 +205,40 @@ test("a second reset sees the first one (reducer runs ahead of render)", () => {
 
 // ── Completion journal ───────────────────────────────────────────────────
 
+test("separate tabs can add and settle sessions without losing each other's recovery copies", async () => {
+  const storage = new MemoryStorage();
+  const fdb = fakeDb();
+  const deps = { storage, save: fdb.save };
+  const a = new CompletionQueue(deps);
+  const b = new CompletionQueue(deps);
+  a.add(sampleCompletion("a"));
+  b.add(sampleCompletion("b"));
+  assert.deepEqual(readJournal(storage).map(c => c.id).sort(), ["a", "b"]);
+  await a.flush();
+  assert.deepEqual(readJournal(storage).map(c => c.id), ["b"]);
+  await new CompletionQueue(deps).flush();
+  assert.equal(fdb.rows.size, 2);
+  assert.deepEqual(readJournal(storage), []);
+});
+
+test("a damaged recovery entry cannot hide another session or the beta journal", async () => {
+  const storage = new MemoryStorage();
+  storage.setItem(COMPLETION_JOURNAL_KEY, JSON.stringify([sampleCompletion("legacy")]));
+  storage.setItem(COMPLETION_ENTRY_PREFIX + "broken", "{");
+  const fdb = fakeDb();
+  const deps = { storage, save: fdb.save };
+  new CompletionQueue(deps).add(sampleCompletion("new"));
+  await new CompletionQueue(deps).flush();
+  assert.equal(fdb.rows.size, 2);
+  assert.equal(storage.getItem(COMPLETION_JOURNAL_KEY), null);
+  assert.deepEqual(readJournal(storage), []);
+});
+
 test("points are awarded only after the save lands", async () => {
   const storage = new MemoryStorage();
   const fdb = fakeDb();
   const awarded: number[] = [];
-  const queue = new CompletionQueue({ storage, save: fdb.save, award: (p) => awarded.push(p) });
+  const queue = new CompletionQueue({ storage, save: fdb.save, onSaved: (c) => awarded.push(c.points) });
 
   const pending = queue.submit(sampleCompletion());
   // Journalled synchronously, before any await.
@@ -204,7 +255,7 @@ test("a failed save keeps the completion and a retry saves it once", async () =>
   const storage = new MemoryStorage();
   const fdb = fakeDb();
   const awarded: number[] = [];
-  const queue = new CompletionQueue({ storage, save: fdb.save, award: (p) => awarded.push(p) });
+  const queue = new CompletionQueue({ storage, save: fdb.save, onSaved: (c) => awarded.push(c.points) });
 
   fdb.fail(true);
   assert.equal(await queue.submit(sampleCompletion()), "failed");
@@ -228,12 +279,12 @@ test("a reload replays the journal into a fresh queue", async () => {
   const storage = new MemoryStorage();
   const fdb = fakeDb();
   fdb.fail(true);
-  const first = new CompletionQueue({ storage, save: fdb.save, award: () => {} });
+  const first = new CompletionQueue({ storage, save: fdb.save });
   await first.submit(sampleCompletion());
 
   fdb.fail(false);
   const awarded: number[] = [];
-  const afterReload = new CompletionQueue({ storage, save: fdb.save, award: (p) => awarded.push(p) });
+  const afterReload = new CompletionQueue({ storage, save: fdb.save, onSaved: (c) => awarded.push(c.points) });
   assert.equal(afterReload.list().length, 1);
   const { saved } = await afterReload.flush();
   assert.equal(saved.length, 1);
@@ -250,7 +301,7 @@ test("a journal entry whose rows are already stored awards nothing", async () =>
   storage.setItem(COMPLETION_JOURNAL_KEY, JSON.stringify([completion]));
 
   const awarded: number[] = [];
-  const queue = new CompletionQueue({ storage, save: fdb.save, award: (p) => awarded.push(p) });
+  const queue = new CompletionQueue({ storage, save: fdb.save, onSaved: (c) => awarded.push(c.points) });
   const { saved } = await queue.flush();
   assert.equal(saved.length, 0);
   assert.deepEqual(awarded, []);
@@ -261,7 +312,7 @@ test("a journal entry whose rows are already stored awards nothing", async () =>
 test("overlapping retries share one attempt", async () => {
   const fdb = fakeDb();
   const awarded: number[] = [];
-  const queue = new CompletionQueue({ storage: new MemoryStorage(), save: fdb.save, award: (p) => awarded.push(p) });
+  const queue = new CompletionQueue({ storage: new MemoryStorage(), save: fdb.save, onSaved: (c) => awarded.push(c.points) });
   queue.add(sampleCompletion());
   const outcomes = await Promise.all([queue.process("c1"), queue.process("c1"), queue.flush()]);
   assert.equal(fdb.calls.save, 1);
@@ -274,7 +325,7 @@ test("full browser storage still saves the session", async () => {
   storage.failWrites = true;
   const fdb = fakeDb();
   const awarded: number[] = [];
-  const queue = new CompletionQueue({ storage, save: fdb.save, award: (p) => awarded.push(p) });
+  const queue = new CompletionQueue({ storage, save: fdb.save, onSaved: (c) => awarded.push(c.points) });
   assert.equal(await queue.submit(sampleCompletion()), "saved");
   assert.deepEqual(awarded, [25]);
 });
@@ -296,26 +347,27 @@ test("stretch uids are stable across retries", () => {
 
 test("the journal stays on this device", () => {
   assert.equal(isDeviceLocalKey(COMPLETION_JOURNAL_KEY), true);
+  assert.equal(isDeviceLocalKey(COMPLETION_ENTRY_PREFIX + "c1"), true);
 });
 
 test("Pomodoro review metadata survives a failed save and is recorded once after retry", async () => {
   const storage = new MemoryStorage();
   const fdb = fakeDb();
-  const recorded: { completed: boolean; seconds: number }[] = [];
-  const completion = createCompletion({ ...sampleCompletion(), pomodoro: { completed: true } });
+  const recorded: { completed: boolean; seconds: number; taskTitle?: string }[] = [];
+  const completion = createCompletion({ ...sampleCompletion(), taskTitle: "Write essay", pomodoro: { completed: true } });
   const onSaved = (saved: ReturnType<typeof sampleCompletion>) => {
-    if (saved.pomodoro) recorded.push({ completed: saved.pomodoro.completed, seconds: saved.seconds });
+    if (saved.pomodoro) recorded.push({ completed: saved.pomodoro.completed, seconds: saved.seconds, taskTitle: saved.taskTitle });
   };
-  const first = new CompletionQueue({ storage, save: fdb.save, award: () => {}, onSaved });
+  const first = new CompletionQueue({ storage, save: fdb.save, onSaved });
   fdb.fail(true);
   await first.submit(completion);
   assert.deepEqual(recorded, []);
   assert.equal(first.isDurable(), true);
-  const reloaded = new CompletionQueue({ storage, save: fdb.save, award: () => {}, onSaved });
+  const reloaded = new CompletionQueue({ storage, save: fdb.save, onSaved });
   assert.equal(reloaded.isDurable(), true);
   fdb.fail(false);
   await Promise.all([reloaded.flush(), reloaded.flush()]);
-  assert.deepEqual(recorded, [{ completed: true, seconds: 1500 }]);
+  assert.deepEqual(recorded, [{ completed: true, seconds: 1500, taskTitle: "Write essay" }]);
 });
 
 test("a failed save without a journal reports recovery limited to this tab", async () => {
@@ -323,7 +375,7 @@ test("a failed save without a journal reports recovery limited to this tab", asy
   storage.failWrites = true;
   const fdb = fakeDb();
   fdb.fail(true);
-  const queue = new CompletionQueue({ storage, save: fdb.save, award: () => {} });
+  const queue = new CompletionQueue({ storage, save: fdb.save });
   assert.equal(await queue.submit(sampleCompletion()), "failed");
   assert.equal(queue.isDurable(), false);
   assert.equal(queue.list().length, 1);
@@ -341,8 +393,8 @@ test("addFocusSessionsOnce inserts each uid once", async () => {
     createdAt: T0 + 30 * MIN,
   }));
 
-  assert.equal(await useFocus.getState().addFocusSessionsOnce(rows), 2);
-  assert.equal(await useFocus.getState().addFocusSessionsOnce(rows), 0);
+  assert.deepEqual(await useFocus.getState().addFocusSessionsOnce(rows), { inserted: 2, gemsEarned: 0 });
+  assert.deepEqual(await useFocus.getState().addFocusSessionsOnce(rows), { inserted: 0, gemsEarned: 0 });
   assert.equal(await db.focus.count(), 2);
   assert.equal(useFocus.getState().focusSessions.filter((s) => s.uid?.startsWith("idb-")).length, 2);
 });
@@ -388,10 +440,54 @@ test("a failed manual earnings write rolls back the focus session", async () => 
   }
 });
 
-test("concurrent timer rewards credit each completion only once", async () => {
-  const rewards = useRewards.getState();
-  const input = { completionId: "timer-replay", seconds: 3600 };
-  const amounts = await Promise.all([rewards.earn(input), rewards.earn(input)]);
-  assert.deepEqual(amounts.sort(), [0, 100]);
-  assert.equal(await db.rewardLedger.where("uid").equals("earn-timer-replay").count(), 1);
+test("a ledger failure leaves the timer journal intact for an atomic retry in two tabs", async () => {
+  useRewardSettings.getState().setTagRate("Deep", 2);
+  const storage = new MemoryStorage();
+  const reported: number[] = [];
+  const deps = {
+    storage,
+    save: useFocus.getState().addFocusSessionsOnce,
+    onSaved: (_: ReturnType<typeof sampleCompletion>, gemsEarned: number) => reported.push(gemsEarned),
+  };
+  const queue = new CompletionQueue(deps);
+  const completion = sampleCompletion("timer-replay");
+  const rejectEarning = () => { throw new Error("Cannot write reward"); };
+  db.rewardLedger.hook("creating", rejectEarning);
+  try {
+    assert.equal(await queue.submit(completion), "failed");
+    assert.equal(await db.focus.where("uid").equals("timer-replay-0").count(), 0);
+    assert.deepEqual(reported, []);
+    assert.deepEqual(readJournal(storage), [completion]);
+  } finally {
+    db.rewardLedger.hook("creating").unsubscribe(rejectEarning);
+  }
+  const reloaded = new CompletionQueue(deps);
+  const outcomes = await Promise.all([queue.flush(), reloaded.flush()]);
+  assert.equal(outcomes.flatMap(result => result.saved).length, 1);
+  assert.equal(await db.focus.where("uid").equals("timer-replay-0").count(), 1);
+  const earned = await db.rewardLedger.where("uid").equals("earn-timer-replay").toArray();
+  assert.deepEqual(earned.map(row => row.amount), [83]);
+  assert.deepEqual(reported, [83]);
+  assert.deepEqual(readJournal(storage), []);
+});
+
+test("a multitask entry adds focus without any earnings or repayments", async () => {
+  const before = await db.rewardLedger.count();
+  const queue = new CompletionQueue({ storage: null, save: useFocus.getState().addFocusSessionsOnce });
+  assert.equal(await queue.submit({ ...sampleCompletion("extra"), points: 0 }), "saved");
+  assert.equal(await db.focus.where("uid").equals("extra-0").count(), 1);
+  assert.equal(await db.rewardLedger.count(), before);
+});
+
+test("a focus tag with a zero earning rate saves and reports zero gems", async () => {
+  useRewardSettings.getState().setTagRate("Unrewarded", 0);
+  const reported: number[] = [];
+  const queue = new CompletionQueue({
+    storage: null,
+    save: useFocus.getState().addFocusSessionsOnce,
+    onSaved: (_, gemsEarned) => reported.push(gemsEarned),
+  });
+  assert.equal(await queue.submit({ ...sampleCompletion("zero-rate"), tag: "Unrewarded" }), "saved");
+  assert.deepEqual(reported, [0]);
+  assert.equal(await db.rewardLedger.where("uid").equals("earn-zero-rate").count(), 0);
 });

@@ -23,7 +23,8 @@
 
 import { Fragment, memo, useEffect, useMemo, useState, type JSX } from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { visitPage } from "@/lib/command-history";
 import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { useConfig } from "@/hooks/useConfig";
@@ -70,6 +71,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
  */
 export default function GlobalShortcuts(): JSX.Element {
   const router = useRouter();
+  const pathname = usePathname();
+  useEffect(() => { visitPage(pathname); }, [pathname]);
   const { start, pause, reset, extend, state } = usePomoStatus();
   const featureToggles = useConfig((s) => s.featureToggles);
   const setHelpOpen = useShortcutsDialog((s) => s.setHelpOpen);
@@ -90,6 +93,8 @@ export default function GlobalShortcuts(): JSX.Element {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat) return;
+      // Let the active dialog, menu or picker own its complete key sequence.
+      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]')) return;
 
       // ── Notepad (Alt+N works even when typing) ──
       if (e.altKey && e.key.toLowerCase() === "n") {
@@ -127,6 +132,7 @@ export default function GlobalShortcuts(): JSX.Element {
 
       // ── Timer ──
       if (e.code === "Space" && !e.shiftKey) {
+        if (e.target instanceof Element && e.target.closest('button, a, [role="button"], [role="checkbox"], [role="switch"]')) return;
         e.preventDefault();
         if (state.isRunning) pause();
         else start();

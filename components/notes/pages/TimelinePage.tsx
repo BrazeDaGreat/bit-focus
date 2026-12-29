@@ -11,6 +11,7 @@ import { TimelineDetails } from "./timeline/TimelineDetails";
 import { TimelineItemList } from "./timeline/TimelineItemList";
 import { timelineDateLabel } from "./timeline/dates";
 import type { PageEditorProps } from "./types";
+import { usePageBodyFind } from "./usePageBodyFind";
 
 type TimelineProps = PageEditorProps<"timeline">;
 
@@ -18,7 +19,7 @@ export default function TimelinePage(props: TimelineProps) {
   return <TimelineItems key={props.revision} {...props} />;
 }
 
-function TimelineItems({ data, note, onChange, readOnly }: TimelineProps) {
+function TimelineItems({ data, note, onChange, readOnly, find }: TimelineProps) {
   const id = useId();
   const addButton = useRef<HTMLButtonElement>(null);
   const itemTrigger = useRef<HTMLButtonElement>(null);
@@ -27,6 +28,10 @@ function TimelineItems({ data, note, onChange, readOnly }: TimelineProps) {
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<TimelineItem>();
   const items = sortTimelineItems(data.items);
+  const result = usePageBodyFind(find, items, (item) => {
+    if (draft) return false;
+    openItem(item.id);
+  });
   const today = todayDay();
   const todayItems = items.filter((item) => !item.done && timelineIncludesDay(item, today));
   const visibleItems = day ? items.filter((item) => timelineIncludesDay(item, day)) : items;
@@ -127,7 +132,8 @@ function TimelineItems({ data, note, onChange, readOnly }: TimelineProps) {
             }
             closeDetails();
           } : undefined}>
-          <TimelineDetails item={selected} noteUid={note.uid} readOnly={readOnly} onChange={updateItem} />
+          <TimelineDetails item={selected} noteUid={note.uid} readOnly={readOnly} onChange={updateItem}
+            find={result?.id === selected.id ? result.find : undefined} />
         </PageItemSheet>
       )}
     </section>

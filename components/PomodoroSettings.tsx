@@ -27,6 +27,7 @@ import { FaCoffee } from "react-icons/fa";
 import { FaMinus, FaPlus, FaMugHot, FaRepeat } from "react-icons/fa6";
 import { GiTomato } from "react-icons/gi";
 import { cn } from "@/lib/utils";
+import { POMODORO_LIMITS as LIMITS } from "@/lib/timer-state";
 
 interface PomodoroPreset {
   name: string;
@@ -44,13 +45,6 @@ interface Limits {
   max: number;
   step: number;
 }
-
-const LIMITS: Record<keyof PomodoroSettings, Limits> = {
-  focusDuration: { min: 1, max: 180, step: 5 },
-  breakDuration: { min: 1, max: 60, step: 5 },
-  longBreakDuration: { min: 1, max: 120, step: 5 },
-  longBreakInterval: { min: 2, max: 8, step: 1 },
-};
 
 interface PomodoroSettingsProps {
   className?: string;

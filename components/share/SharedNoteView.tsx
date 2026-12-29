@@ -16,7 +16,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { Editor } from "@tiptap/react";
@@ -39,6 +39,7 @@ import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { SharedArticleSkeleton } from "@/components/share/SharedNoteSkeleton";
 import { THEMES } from "@/lib/ThemeManager";
 import { decodeEmbeddedShare, fetchShare, type SharedNote } from "@/lib/note-share";
+import { copyNoteShareLink } from "@/lib/note-share-clipboard";
 import { NOTE_ICON } from "@/lib/notes";
 import { cn } from "@/lib/utils";
 
@@ -110,6 +111,8 @@ export default function SharedNoteView({ id }: { id?: string }): JSX.Element {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [words, setWords] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const copyAttempt = useRef(0);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -139,14 +142,19 @@ export default function SharedNoteView({ id }: { id?: string }): JSX.Element {
 
   const onReady = useCallback((editor: Editor) => setWords(editor.storage.characterCount.words()), []);
 
+  useEffect(() => () => {
+    copyAttempt.current++;
+    clearTimeout(copyTimer.current);
+  }, []);
+
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      toast.error("Could not copy the link. Copy it from the address bar instead.");
-    }
+    const attempt = ++copyAttempt.current;
+    const success = await copyNoteShareLink(window.location.href);
+    if (attempt !== copyAttempt.current) return;
+    clearTimeout(copyTimer.current);
+    setCopied(success);
+    if (success) copyTimer.current = setTimeout(() => setCopied(false), 1800);
+    else toast.error("Copy the link from the address bar.");
   };
 
   const exportPdf = async () => {
@@ -183,7 +191,7 @@ export default function SharedNoteView({ id }: { id?: string }): JSX.Element {
           <div className="ml-auto flex items-center gap-1">
             {note && (
               <>
-                <button type="button" onClick={() => void copyLink()} aria-label="Copy link" title="Copy link" className={QUIET}>
+                <button type="button" onClick={() => void copyLink()} aria-label={copied ? "Copied" : "Copy link"} title={copied ? "Copied" : "Copy link"} className={QUIET}>
                   {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
                   <span className="hidden sm:inline">{copied ? "Copied" : "Copy link"}</span>
                 </button>

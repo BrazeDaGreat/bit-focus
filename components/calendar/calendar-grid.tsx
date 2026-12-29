@@ -2,12 +2,15 @@
 
 import {
   useMemo,
+  useContext,
   cloneElement,
+  createContext,
   type HTMLAttributes,
   type ReactElement,
   type ReactNode,
   type CSSProperties,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   Calendar,
   dateFnsLocalizer,
@@ -30,12 +33,14 @@ import {
   endOfDay,
 } from "date-fns";
 import { enUS } from "date-fns/locale/en-US";
-import { Repeat2 } from "lucide-react";
+import { Repeat2, TriangleAlert } from "lucide-react";
+import type { TimeBlock } from "@/lib/db";
 import { cn } from "@/lib/utils";
-import { formatTimeRange, minutesBetween, pomodoroHint } from "@/lib/timeblocks";
+import { formatBlockInterval, formatTimeRange, minutesBetween, overlappingTimeblocks, pomodoroHint } from "@/lib/timeblocks";
 import {
   softTag,
   createTimeblocksLayout,
+  durationLabel,
   ZOOM,
   type CalendarEvent,
   type CalendarDisplay,
@@ -55,6 +60,56 @@ const localizer = dateFnsLocalizer({
   locales: { "en-US": enUS },
 });
 const DnDCalendar = withDragAndDrop<CalendarEvent>(Calendar<CalendarEvent>);
+const CalendarBlocksContext = createContext<TimeBlock[]>([]);
+
+type CalendarEventFrameProps = EventWrapperProps<CalendarEvent & { __isPreview?: boolean }> & {
+  children?: ReactNode;
+  className?: string;
+  onContextTarget: (target: ContextTarget) => void;
+};
+
+function CalendarEventFrame({ event, children, className, onContextTarget }: CalendarEventFrameProps) {
+  const blocks = useContext(CalendarBlocksContext);
+  // Read the library's rendered candidate, which is already snapped to the drop slot.
+  const preview = !!event.occurrence && (event.__isPreview || className === "rbc-addons-dnd-drag-preview");
+  const overlaps = preview ? overlappingTimeblocks(blocks, event.start, event.end, event.occurrence?.key).length : 0;
+  const seconds = preview ? Math.round((+event.end - +event.start) / 1000) : 0;
+  const duration = [seconds >= 60 && durationLabel(Math.floor(seconds / 60)), seconds % 60 > 0 && `${seconds % 60}s`].filter(Boolean).join(" ") || "0m";
+
+  return (
+    <div
+      style={{ display: "contents" }}
+      data-drag-overlap={overlaps > 0 || undefined}
+      ref={(node) => {
+        if (event.kind !== "pending" && !preview) return;
+        const element = node?.querySelector<HTMLElement>(".rbc-event");
+        if (element) {
+          element.tabIndex = -1;
+          element.setAttribute("role", "presentation");
+        }
+      }}
+      onContextMenu={() => {
+        if (event.kind !== "pending" && !preview) onContextTarget({ kind: event.kind, event });
+      }}
+    >
+      {children}
+      {preview && createPortal(
+        <div role="status" aria-label="Proposed block timing" className="pointer-events-none fixed bottom-6 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl border bg-popover px-3 py-2 text-popover-foreground shadow-md">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-xs tabular-nums sm:text-sm">
+            {isSameDay(event.start, event.end) && <span className="text-muted-foreground">{format(event.start, "EEE, MMM d")}</span>}
+            <span className="font-semibold">{formatBlockInterval(event.start, event.end)}</span>
+            <span className="text-muted-foreground">{duration}</span>
+          </div>
+          {overlaps > 0 && <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+            <TriangleAlert aria-hidden="true" className="size-3.5" />
+            Overlaps {overlaps} {overlaps === 1 ? "block" : "blocks"}
+          </p>}
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
 
 function DayHeader({
   date,
@@ -115,6 +170,9 @@ function CalendarEventContent({
         <span className="calendar-title min-w-0 flex-1 font-medium">
           {event.title}
         </span>
+        {event.overlapping && +event.start === +event.occurrence!.start && +event.end === +event.occurrence!.end && (
+          <TriangleAlert aria-label="Overlapping time block" className="mt-0.5 size-[0.95em] shrink-0 text-amber-700 dark:text-amber-400" />
+        )}
         {event.occurrence?.recurring && (
           <Repeat2
             aria-label="Repeating block"
@@ -138,6 +196,7 @@ interface GridProps {
   display: CalendarDisplay;
   onContextTarget: (target: ContextTarget) => void;
   events: CalendarEvent[];
+  timeblocks: TimeBlock[];
   date: Date;
   view: CalendarView;
   zoom: ZoomLevel;
@@ -153,7 +212,7 @@ interface GridProps {
     eventDetails: React.SyntheticEvent<HTMLElement>,
   ) => void;
   onSlot: (slot: SlotInfo) => void;
-  onMove: (args: EventInteractionArgs<CalendarEvent>) => void;
+  onMove: (args: EventInteractionArgs<CalendarEvent>, action: "move" | "resize") => void;
   onOutsideDrop: (args: DragFromOutsideItemArgs) => void;
 }
 
@@ -161,6 +220,7 @@ export function CalendarGrid({
   display,
   onContextTarget,
   events,
+  timeblocks,
   date,
   view,
   zoom,
@@ -183,28 +243,7 @@ export function CalendarGrid({
     );
     return {
       event: (props) => <CalendarEventContent {...props} settings={settings} />,
-      eventWrapper: ({
-        event,
-        children,
-      }: EventWrapperProps<CalendarEvent> & { children?: ReactNode }) => (
-        <div
-          style={{ display: "contents" }}
-          ref={(node) => {
-            if (event.kind !== "pending") return;
-            const element = node?.querySelector<HTMLElement>(".rbc-event");
-            if (element) {
-              element.tabIndex = -1;
-              element.setAttribute("role", "presentation");
-            }
-          }}
-          onContextMenu={() => {
-            if (event.kind !== "pending")
-              onContextTarget({ kind: event.kind, event });
-          }}
-        >
-          {children}
-        </div>
-      ),
+      eventWrapper: (props) => <CalendarEventFrame {...props} onContextTarget={onContextTarget} />,
       // Clone the slot itself: extra wrappers break RBC's flex sizing and DnD geometry.
       timeSlotWrapper: ({
         value,
@@ -277,7 +316,7 @@ export function CalendarGrid({
       {loading ? (
         <CalendarGridSkeleton />
       ) : (
-        <DnDCalendar
+        <CalendarBlocksContext.Provider value={timeblocks}><DnDCalendar
           localizer={localizer}
           events={events}
           date={date}
@@ -301,8 +340,8 @@ export function CalendarGrid({
           }}
           onSelectSlot={onSlot}
           selectable={view === "month" ? false : "ignoreEvents"}
-          onEventDrop={onMove}
-          onEventResize={onMove}
+          onEventDrop={(args) => onMove(args, "move")}
+          onEventResize={(args) => onMove(args, "resize")}
           draggableAccessor={(event) => event.kind === "block"}
           resizableAccessor={(event) => event.kind === "block"}
           resizable
@@ -327,7 +366,7 @@ export function CalendarGrid({
             eventTimeRangeFormat: () => "",
           }}
           tooltipAccessor={(event) =>
-            `${event.kind === "block" ? "Planned" : event.kind === "session" ? "Focus session" : "Task deadline"} · ${event.title}\n${format(event.start, "EEE")} ${formatTimeRange(event.start, event.end)}`
+            `${event.kind === "block" ? "Planned" : event.kind === "session" ? "Focus session" : "Task deadline"} · ${event.title}\n${format(event.start, "EEE")} ${formatTimeRange(event.start, event.end)}${event.overlapping ? "\nOverlaps another planned block" : ""}`
           }
           eventPropGetter={(event) => ({
             className: cn(
@@ -335,6 +374,7 @@ export function CalendarGrid({
               event.kind === "session" &&
                 `calendar-session-${display.sessions}`,
               event.kind === "block" && `calendar-block-${display.blocks}`,
+              event.overlapping && "calendar-block-overlapping",
               highlight &&
                 event.occurrence?.key === highlight &&
                 "calendar-highlight",
@@ -370,7 +410,7 @@ export function CalendarGrid({
                         color: "var(--muted-foreground)",
                       },
           })}
-        />
+        /></CalendarBlocksContext.Provider>
       )}
       <style jsx global>{`
         .gcal .rbc-calendar {
@@ -706,6 +746,11 @@ export function CalendarGrid({
         }
         .gcal .rbc-addons-dnd-drag-preview {
           opacity: 0.6;
+          pointer-events: none;
+        }
+        .gcal .calendar-block-overlapping:not(.rbc-addons-dnd-drag-preview),
+        .gcal [data-drag-overlap] .rbc-addons-dnd-drag-preview {
+          box-shadow: inset 0 0 0 1px #d97706;
         }
         .gcal .rbc-addons-dnd .rbc-addons-dnd-resize-ns-icon {
           border-color: currentColor;

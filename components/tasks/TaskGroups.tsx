@@ -11,6 +11,7 @@ export interface TaskRowExtras {
   subtaskProgress?: { done: number; total: number };
   expanded?: boolean;
   onToggleSubtasks?: () => void;
+  staysWhenDone?: boolean;
 }
 
 const zones = [
@@ -117,7 +118,7 @@ export function TaskGroups({
               className="absolute bottom-2 left-4 top-0 w-px bg-border"
             />
             {children.map((child) => (
-              <div key={child.id}>{renderRow(child, {})}</div>
+              <div key={child.id}>{renderRow(child, { staysWhenDone: true })}</div>
             ))}
           </div>
         )}

@@ -8,7 +8,22 @@ import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 
 type BatchTask = Pick<Task, "title" | "description" | "dueDate" | "dueDay" | "dueTime" | "estimateMinutes"> & {
   projectId: number | null;
+  tags?: Task["tags"];
 };
+
+type TaskAction = "complete" | "reopen" | "delete";
+
+export interface TaskUndo {
+  id: number;
+  uid: Task["uid"];
+  field: "completedAt" | "deletedAt";
+  at: Date;
+  next?: Task;
+}
+
+type StatusChange =
+  | { action: TaskAction; uid: Task["uid"] }
+  | { undo: TaskUndo };
 
 interface TasksState {
   tasks: Task[];
@@ -24,6 +39,8 @@ interface TasksState {
   addTasks: (drafts: BatchTask[]) => Promise<void>;
   updateTask: (id: number, updates: Partial<Task>) => Promise<void>;
   updateMany: (ids: number[], updates: Partial<Task>) => Promise<void>;
+  changeTaskStatus: (id: number, uid: Task["uid"], action: TaskAction) => Promise<TaskUndo | null>;
+  undoTaskStatus: (undo: TaskUndo) => Promise<boolean>;
   toggleStar: (id: number) => Promise<void>;
   logTime: (id: number, minutes: number) => Promise<void>;
   removeForever: (id: number) => Promise<void>;
@@ -39,6 +56,11 @@ function validateTaskFields(fields: Partial<Task>) {
   }
   if (fields.recurrence != null && !validTaskRecurrence(fields.recurrence))
     throw new Error("Choose a valid repeat rule");
+}
+
+function sameTaskSnapshot(task: Task, snapshot: Task) {
+  const keys = new Set([...Object.keys(task), ...Object.keys(snapshot)]) as Set<keyof Task>;
+  return [...keys].every((key) => JSON.stringify(task[key]) === JSON.stringify(snapshot[key]));
 }
 
 function newTask(title: string, defaults: Partial<Task>): Task {
@@ -89,45 +111,7 @@ export const useTasks = create<TasksState>((set, get) => {
     (error) => set({ loading: false, error: loadErrorMessage(error) }),
   );
 
-  return {
-  tasks: [],
-  filters: [],
-  loading: true,
-  error: null,
-  loadTasks: () => loader.load(),
-  ensureLoaded: () => loader.ensure(),
-  addTask: async (title, defaults = {}) => {
-    const task = newTask(title, defaults);
-    const id = await db.transaction("rw", db.tasks, async () => {
-      if (task.parentId != null) {
-        const parent = await db.tasks.get(task.parentId);
-        if (!parent || parent.deletedAt) throw new Error("Parent task not found");
-        if (parent.parentId != null) throw new Error("Subtasks can only be one level deep");
-        task.projectId = parent.projectId ?? null;
-      }
-      return db.tasks.add(task);
-    });
-    set((state) => ({ tasks: [...state.tasks, { ...task, id }] }));
-    return id;
-  },
-  addTasks: async (drafts) => {
-    if (!drafts.length) return;
-    const tasks = drafts.map(({ title, projectId, description, dueDate, dueDay, dueTime, estimateMinutes }) =>
-      newTask(title, { projectId, description, dueDate, dueDay, dueTime, estimateMinutes }),
-    );
-    // A project can be archived or deleted while the user reviews the drafts.
-    const ids = await db.transaction("rw", db.projects, db.tasks, async () => {
-      const destinations = new Set(drafts.map((draft) => draft.projectId));
-      const projects = await db.projects.bulkGet([...destinations].filter((id) => id !== null));
-      if (projects.some((project) => !project || project.status === "Closed"))
-        throw new Error("Choose an available project");
-      return db.tasks.bulkAdd(tasks, { allKeys: true });
-    });
-    const added = tasks.map((task, index) => ({ ...task, id: ids[index] }));
-    set((state) => ({ tasks: [...state.tasks, ...added] }));
-  },
-  updateTask: async (id, updates) => get().updateMany([id], updates),
-  updateMany: async (ids, updates) => {
+  async function writeTasks(ids: number[], updates: Partial<Task>, status?: StatusChange) {
     const { id: _id, uid: _uid, createdAt: _createdAt, recurrenceNextUid: _nextUid, ...changes } = updates;
     void _id;
     void _uid;
@@ -141,15 +125,57 @@ export const useTasks = create<TasksState>((set, get) => {
     changes.updatedAt = new Date();
     const changed = new Map<number, Task>();
     const added: Task[] = [];
-    await db.transaction("rw", db.tasks, async () => {
+    const undo = status && "undo" in status ? status.undo : undefined;
+    const next = undo?.next;
+    const tables = next
+      ? [db.tasks, db.taskAttachments, db.focus, db.timeblocks, db.timeblockTemplates]
+      : [db.tasks];
+    let removed: number | undefined;
+    const applied = await db.transaction("rw", tables, async () => {
       const rows = await db.tasks.toArray();
-      const staged = new Map(rows.map((task) => [task.id!, { ...task }]));
+      if (status) {
+        const task = rows.find((row) => row.id === ids[0]);
+        if (!task || task.uid !== ("undo" in status ? status.undo.uid : status.uid)) return false;
+        if ("undo" in status) {
+          const { field, at } = status.undo;
+          if (!task[field] || new Date(task[field]).getTime() !== at.getTime()) return false;
+          if (field === "completedAt" && task.deletedAt) return false;
+        } else if (task.deletedAt ||
+            (status.action === "complete" && task.completedAt) ||
+            (status.action === "reopen" && !task.completedAt)) {
+          return false;
+        }
+      }
+      // Only withdraw the occurrence this action created, and only if no work
+      // has since been attached to it. Ordinary reopening keeps the series.
+      if (next?.uid && next.id != null) {
+        const successor = rows.find((row) => row.id === next.id && row.uid === next.uid);
+        const original = rows.find((row) => row.id === undo?.id);
+        if (successor && original?.recurrenceNextUid === next.uid &&
+            sameTaskSnapshot(successor, next) &&
+            !rows.some((row) => row.parentId === successor.id)) {
+          const uid = next.uid;
+          const [file, session, block, template] = await Promise.all([
+            db.taskAttachments.where("taskUid").equals(uid).first(),
+            db.focus.where("taskUid").equals(uid).first(),
+            db.timeblocks.where("taskUid").equals(uid).first(),
+            db.timeblockTemplates.filter((row) => row.blocks.some((entry) => entry.taskUid === uid)).first(),
+          ]);
+          if (!file && !session && !block && !template) {
+            await db.tasks.delete(next.id);
+            removed = next.id;
+          }
+        }
+      }
+      const retained = removed === undefined ? rows : rows.filter((row) => row.id !== removed);
+      const staged = new Map(retained.map((task) => [task.id!, { ...task }]));
       const selected = new Set(ids);
       for (const id of selected) {
         const task = staged.get(id);
         if (task) Object.assign(task, changes);
       }
-      for (const before of rows.filter((task) => selected.has(task.id!))) {
+      if (removed !== undefined) delete staged.get(undo!.id)!.recurrenceNextUid;
+      for (const before of retained.filter((task) => selected.has(task.id!))) {
         const current = staged.get(before.id!)!;
         if (changes.parentId != null) {
           const parent = staged.get(changes.parentId);
@@ -174,9 +200,7 @@ export const useTasks = create<TasksState>((set, get) => {
         if ((task.projectId ?? null) !== (parent.projectId ?? null))
           throw new Error("Subtasks must stay in their parent's project");
       }
-      // Read, guard, successor insert and completion commit together. A reopen
-      // retains the marker, including when the successor was later deleted.
-      for (const before of rows) {
+      for (const before of retained) {
         if (!selected.has(before.id!) || before.completedAt || !changes.completedAt) continue;
         const current = staged.get(before.id!)!;
         const successor = taskSuccessor(current, new Date(changes.completedAt));
@@ -188,7 +212,7 @@ export const useTasks = create<TasksState>((set, get) => {
         }
         current.recurrenceNextUid = successor.uid;
       }
-      for (const before of rows) {
+      for (const before of retained) {
         const next = staged.get(before.id!)!;
         if (selected.has(before.id!) || next.projectId !== before.projectId || next.deletedAt !== before.deletedAt) {
           next.updatedAt = changes.updatedAt!;
@@ -196,12 +220,68 @@ export const useTasks = create<TasksState>((set, get) => {
           changed.set(before.id!, next);
         }
       }
+      return true;
     });
-    set((state) => ({
-      tasks: [...state.tasks.map((task) =>
-        changed.get(task.id!) ?? task,
-      ), ...added],
-    }));
+    if (applied) {
+      set((state) => ({
+        tasks: [...(removed === undefined ? state.tasks : state.tasks.filter((task) => task.id !== removed))
+          .map((task) => changed.get(task.id!) ?? task), ...added],
+      }));
+    }
+    return { applied, next: added[0] };
+  }
+
+
+  return {
+  tasks: [],
+  filters: [],
+  loading: true,
+  error: null,
+  loadTasks: () => loader.load(),
+  ensureLoaded: () => loader.ensure(),
+  addTask: async (title, defaults = {}) => {
+    const task = newTask(title, defaults);
+    const id = await db.transaction("rw", db.tasks, async () => {
+      if (task.parentId != null) {
+        const parent = await db.tasks.get(task.parentId);
+        if (!parent || parent.deletedAt) throw new Error("Parent task not found");
+        if (parent.parentId != null) throw new Error("Subtasks can only be one level deep");
+        task.projectId = parent.projectId ?? null;
+      }
+      return db.tasks.add(task);
+    });
+    set((state) => ({ tasks: [...state.tasks, { ...task, id }] }));
+    return id;
+  },
+  addTasks: async (drafts) => {
+    if (!drafts.length) return;
+    const tasks = drafts.map(({ title, projectId, description, dueDate, dueDay, dueTime, estimateMinutes, tags = [] }) =>
+      newTask(title, { projectId, description, dueDate, dueDay, dueTime, estimateMinutes, tags, primaryTag: tags[0] ?? null }),
+    );
+    // A project can be archived or deleted while the user reviews the drafts.
+    const ids = await db.transaction("rw", db.projects, db.tasks, async () => {
+      const destinations = new Set(drafts.map((draft) => draft.projectId));
+      const projects = await db.projects.bulkGet([...destinations].filter((id) => id !== null));
+      if (projects.some((project) => !project || project.status === "Closed"))
+        throw new Error("Choose an available project");
+      return db.tasks.bulkAdd(tasks, { allKeys: true });
+    });
+    const added = tasks.map((task, index) => ({ ...task, id: ids[index] }));
+    set((state) => ({ tasks: [...state.tasks, ...added] }));
+  },
+  updateTask: async (id, updates) => get().updateMany([id], updates),
+  updateMany: async (ids, updates) => {
+    await writeTasks(ids, updates);
+  },
+  changeTaskStatus: async (id, uid, action) => {
+    const at = new Date();
+    const field = action === "delete" ? "deletedAt" : "completedAt";
+    const { applied, next } = await writeTasks([id], { [field]: action === "reopen" ? null : at }, { action, uid });
+    return applied ? { id, uid, field, at, next } : null;
+  },
+  undoTaskStatus: async (undo) => {
+    const { applied } = await writeTasks([undo.id], { [undo.field]: null }, { undo });
+    return applied;
   },
   toggleStar: async (id) => {
     const task = get().tasks.find((row) => row.id === id);

@@ -24,6 +24,34 @@ async function seed(page: Page, extraMarkdown = "") {
   await expect(page.getByText("The November milestone is ready.", { exact: false }).first()).toBeVisible();
 }
 
+test("an interrupted reply stays readable after reload and can be continued", async ({ page }) => {
+  await seed(page);
+  let calls = 0;
+  await page.route("**/api/chat", async route => {
+    const first = ++calls === 1;
+    const events = [
+      { type: "start", messageId: "response-" + calls },
+      { type: "text-start", id: "t" },
+      { type: "text-delta", id: "t", delta: first ? "First half retained." : "Second half received." },
+      ...(first ? [] : [{ type: "text-end", id: "t" }, { type: "finish", finishReason: "stop" }]),
+    ];
+    await route.fulfill({
+      headers: { "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1" },
+      body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("") + (first ? "" : "data: [DONE]\n\n"),
+    });
+  });
+  await page.getByPlaceholder("Ask about your focus", { exact: false }).fill("Continue the review");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry response" });
+  await expect(retry).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Launch review", exact: true }).click();
+  await expect(page.getByText("First half retained.", { exact: true })).toBeVisible();
+  await retry.click();
+  await expect(page.getByText("Second half received.", { exact: true })).toBeVisible();
+  await expect(retry).toBeHidden();
+});
+
 test("timer ticks keep existing Markdown code blocks and checkboxes mounted", async ({ page }) => {
   await seed(page, "\n\n```ts\nconst release = true;\n```\n\n- [x] Ready to ship");
   const code = page.locator(".prose pre code");

@@ -221,12 +221,12 @@ export default function MiniTimer({
           variant="outline"
           size="sm"
           onClick={reset}
-          disabled={!isActive}
-          className="h-12 touch-manipulation gap-2 rounded-full md:h-8 md:gap-1.5 md:rounded-md"
-          title="Reset and save session"
+          disabled={state.endLabel === null}
+          className="h-12 min-w-0 touch-manipulation gap-1.5 rounded-full px-2 text-xs md:h-8 md:rounded-md"
+          title={state.endLabel ?? undefined}
         >
           <FaForwardFast className="size-3" />
-          Reset
+          {state.endLabel ?? "End session"}
         </Button>
         <Button
           type="button"
@@ -248,16 +248,16 @@ export default function MiniTimer({
   return (
     <div
       className={cn(
-        "flex h-8 items-center gap-1.5 rounded-full border bg-card pl-2 pr-0.5 has-[[data-block-timer-line]]:min-w-56 sm:gap-2 sm:pl-2.5 sm:pr-1",
+        "flex h-8 items-center gap-1.5 rounded-full border bg-card pl-2 pr-0.5 sm:gap-2 sm:pl-2.5 sm:pr-1 lg:min-w-56",
         className
       )}
     >
       {/* Status dot */}
       <span
         className={cn(
-          "hidden size-2 shrink-0 rounded-full min-[360px]:block",
+          "hidden size-2 shrink-0 rounded-full motion-safe:transition-colors min-[360px]:block",
           isRunning
-            ? "bg-emerald-500 animate-pulse"
+            ? "bg-emerald-500 motion-safe:animate-pulse"
             : isPaused
             ? "bg-amber-400"
             : "bg-muted-foreground/40"
@@ -266,7 +266,7 @@ export default function MiniTimer({
       />
 
       {/* Time */}
-      <div className="min-w-0 flex-1 leading-tight lg:flex-none">
+      <div className="min-w-0 flex-1 leading-tight">
         <span
           role="timer"
           aria-live="off"

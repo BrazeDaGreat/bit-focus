@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from "react";
+import { usePageBodyFind } from "./usePageBodyFind";
 import { FilePlus2, ImagePlus, Link2, Minus, Plus, Scan, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNotes } from "@/hooks/useNotes";
@@ -75,7 +76,7 @@ function CanvasViewportOwner(props: PageEditorProps<"canvas">) {
 }
 
 function CanvasBoard({
-  data, note, onChange, readOnly, flush, viewport, current, updateViewport,
+  data, note, onChange, readOnly, flush, viewport, current, updateViewport, find,
 }: PageEditorProps<"canvas"> & ReturnType<typeof useCanvasViewport>) {
   const notes = useNotes((state) => state.notes);
   const [selection, setSelection] = useState<Selection>();
@@ -160,6 +161,14 @@ function CanvasBoard({
     const next = fitBounds(node, { w, h }, view.zoom);
     if (next.x !== view.x || next.y !== view.y || next.zoom !== view.zoom) updateViewport(next);
   }, [current, updateViewport]);
+
+  const searchCards = find ? canvasReadingOrder(data.nodes).filter((node) => node.type === "text") : [];
+  const result = usePageBodyFind(find, searchCards, (node) => {
+    if (panel || gesture.current) return false;
+    revealCard(node);
+    setSelection({ type: "card", id: node.id });
+    setEditingId(node.id);
+  });
 
   const selectCard = useCallback((node: CanvasNode) => {
     setSelection({ type: "card", id: node.id });
@@ -528,6 +537,7 @@ function CanvasBoard({
           return <CanvasCard key={node.id} node={node} label={cardOption(node.id)} preview={labels.previews.get(node.id)}
             target={node.type === "page" ? notesByUid.get(node.noteUid) : undefined}
             readOnly={readOnly} selected={node.id === selectedCard?.id} editing={node.id === editingId} noteUid={note.uid} flush={flush}
+            find={result?.id === node.id ? result.find : undefined}
             showPorts={!!connection}
             activePort={connection?.source.cardId === node.id ? connection.source.side
               : connection?.target?.cardId === node.id ? connection.target.side : undefined}

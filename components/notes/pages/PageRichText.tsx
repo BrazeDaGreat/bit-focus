@@ -23,6 +23,7 @@ import { validNoteLink } from "@/lib/note-extensions";
 import { emptyRichDoc, type RichDoc } from "@/lib/note-pages/registry";
 import { cn } from "@/lib/utils";
 import { editableNoteExtensions } from "../editor/extensions";
+import { useSearchHighlight, type NoteFindRequest } from "../editor/search-highlight";
 import { EditorMenus } from "../editor/EditorMenus";
 import { SlashMenu } from "../editor/SlashMenu";
 import { NoteLinkMenu } from "../editor/NoteLinkMenu";
@@ -45,11 +46,12 @@ export interface PageRichTextProps {
   editorClassName?: string;
   onBlur?: () => void;
   onEscape?: () => void;
+  find?: NoteFindRequest;
 }
 
 export function PageRichText({
   value, onChange, noteUid, readOnly = false, placeholder, autoFocus = false, label = "Text",
-  className, editorClassName, onBlur, onEscape,
+  className, editorClassName, onBlur, onEscape, find,
 }: PageRichTextProps): JSX.Element {
   const callbacks = useRef({ onChange, onBlur, onEscape });
   callbacks.current = { onChange, onBlur, onEscape };
@@ -114,6 +116,7 @@ export function PageRichText({
     emitted.current = value;
     editor.commands.setContent(value?.type === "doc" ? value : emptyRichDoc(), false);
   }, [editor, value]);
+  useSearchHighlight(editor, find);
 
   attachRef.current = async (files, position) => {
     if (!editor || readOnly) return;

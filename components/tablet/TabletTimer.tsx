@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState, type JSX } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { format } from "date-fns";
-import { AudioLines, ChevronRight, Maximize, Music, Pause, PictureInPicture2, Play, Plus, SkipForward, Square } from "lucide-react";
+import { AudioLines, ChevronRight, Maximize, Music, PictureInPicture2, Play, Plus } from "lucide-react";
 import { toast } from "sonner";
 import GoalPill from "@/app/focus/GoalPill";
 import MultitaskRow from "@/app/focus/Multitask";
@@ -22,11 +22,12 @@ import FocusSessionActions from "@/app/focus/SessionActions";
 import LoadError from "@/components/LoadError";
 import FocusTargetRow, { type FocusTarget } from "@/components/mobile/FocusTargetRow";
 import { ClockDigits, ClockLevel } from "@/components/mobile/MobileClock";
-import { ModeSwitch, QuietButton, SessionState, TimerNote, useSpaceToBegin } from "@/components/mobile/MobileTimer";
+import { ModeSwitch, QuietButton, SessionState, TimerEndButton, TimerNote, TimerPrimaryContent, useSpaceToBegin } from "@/components/mobile/MobileTimer";
 import TaskTick from "@/components/mobile/TaskTick";
 import { TIMER_PRIMARY } from "@/components/mobile/timer-layout";
 import { useFocusTarget } from "@/components/mobile/useFocusTarget";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TIMER_STATE_ENTER } from "@/components/timer-motion";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import { useAmbience } from "@/hooks/useAmbience";
 import { useConfig } from "@/hooks/useConfig";
@@ -81,6 +82,7 @@ function TimerScreen(): JSX.Element {
   const [fullScreen, setFullScreen] = useState(false);
   const [music, setMusic] = useState(false);
   const paused = onClock && !state.isRunning;
+  const startLabel = state.isRunning ? "Pause" : paused ? "Resume" : onBreak ? "Start break" : "Start";
   const recede = cn(RECEDE, state.isRunning && RECEDED);
 
   useEffect(() => {
@@ -111,8 +113,8 @@ function TimerScreen(): JSX.Element {
             <ClockDigits />
           </div>
           <div className="flex w-full max-w-md shrink-0 flex-col gap-2">
-            <NowBlock />
-            <div className="flex min-h-12 items-center justify-center text-center">
+            <div className="h-14"><NowBlock /></div>
+            <div className="flex h-12 items-center justify-center text-center">
               <TimerNote standard={<GoalPill className="h-12 w-auto rounded-xl px-4 text-base" />} />
             </div>
             <FocusTargetRow target={target} />
@@ -124,21 +126,19 @@ function TimerScreen(): JSX.Element {
                 "shrink-0 bg-primary text-primary-foreground transition-transform duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"
               )}
             >
-              {state.isRunning ? <Pause className="size-6 fill-current" aria-hidden="true" /> : <Play className="size-6 fill-current" aria-hidden="true" />}
-              {state.isRunning ? "Pause" : paused ? "Resume" : onBreak ? "Start break" : "Start"}
+              <TimerPrimaryContent label={startLabel} />
             </button>
-            <div className="grid auto-cols-fr grid-flow-col gap-2">
-              {onBreak ? (
-                <QuietButton icon={<SkipForward className="fill-current" />} onClick={reset}>Skip break</QuietButton>
-              ) : (
-                paused && inSession && <QuietButton icon={<Square className="scale-75 fill-current" />} onClick={reset}>End session</QuietButton>
+            <div className="grid h-13 grid-cols-[1.2fr_0.8fr_1fr] gap-2 wide:h-12">
+              {state.endLabel && (onBreak || (paused && inSession)) && (
+                <TimerEndButton label={state.endLabel} onClick={reset} />
               )}
               {state.mode === "pomodoro" && (onClock || onBreak) && (
-                <QuietButton icon={<Plus />} bare={state.isRunning} onClick={() => extend()}>5 min</QuietButton>
+                <QuietButton icon={<Plus />} bare={state.isRunning} className="col-start-2" onClick={() => extend()}>5 min</QuietButton>
               )}
               <QuietButton
                 icon={<Maximize />}
                 bare={state.isRunning}
+                className="col-start-3"
                 onClick={() => setFullScreen(true)}
                 onPointerEnter={() => void loadFullScreen().catch(() => {})}
               >
@@ -193,7 +193,7 @@ function NowBlock(): JSX.Element | null {
   if (failed) return <LoadError what="your time blocks" retry={useTimeblocks.getState().loadTimeblocks} />;
   if (!current || isRunningOn(current)) return null;
   return (
-    <div className="flex min-h-14 items-center gap-3 rounded-2xl bg-muted/60 pr-1 pl-4">
+    <div className={cn("flex h-14 items-center gap-3 rounded-2xl bg-muted/60 pr-1 pl-4", TIMER_STATE_ENTER)}>
       <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: getTagColor(savedTags, current.block.tag)[0] }} />
       <p className="min-w-0 flex-1 truncate text-base">
         <span className="font-medium">{titleOf(current)}</span>

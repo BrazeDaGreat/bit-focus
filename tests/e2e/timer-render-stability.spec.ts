@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function seedCalendar(page: Page, mode: "standard" | "pomodoro") {
+async function seedCalendar(page: Page, mode: "standard" | "pomodoro", blockTitle = "Stable event labels") {
   await page.goto("/calendar");
   await expect(page.getByRole("button", { name: "Begin setup", exact: true })).toBeVisible();
-  await page.evaluate(async (timerMode) => {
+  await page.evaluate(async ({ timerMode, blockTitle }) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("BitFocusDB");
       request.onsuccess = () => resolve(request.result);
@@ -13,7 +13,7 @@ async function seedCalendar(page: Page, mode: "standard" | "pomodoro") {
     start.setHours(12, 0, 0, 0);
     const tx = db.transaction(["configuration", "timeblocks", "focus"], "readwrite");
     tx.objectStore("configuration").put({ name: "Render tester", dob: null, webhook: "", currency: "USD" });
-    tx.objectStore("timeblocks").put({ uid: "render-block", title: "Stable event labels", tag: "Study",
+    tx.objectStore("timeblocks").put({ uid: "render-block", title: blockTitle, tag: "Study",
       startTime: start, endTime: new Date(+start + 90 * 60_000) });
     const sessionStart = new Date(start);
     sessionStart.setHours(15);
@@ -28,7 +28,7 @@ async function seedCalendar(page: Page, mode: "standard" | "pomodoro") {
     localStorage.setItem("pomoTime", "120");
     localStorage.setItem("pomoRunning", "0");
     localStorage.setItem("bit-focus-calendar-display", JSON.stringify({ sessions: "full", blocks: "solid" }));
-  }, mode);
+  }, { timerMode: mode, blockTitle });
   await page.reload();
   await expect(page.getByRole("button", { name: "Start timer", exact: true })).toBeVisible();
   await expect(page.getByRole("timer")).toHaveText(mode === "standard" ? "02:00" : "23:00");
@@ -36,6 +36,29 @@ async function seedCalendar(page: Page, mode: "standard" | "pomodoro") {
   await expect(page.locator(".calendar-block-solid .rbc-event-content")).toContainText("12:00");
   await expect(page.locator(".calendar-session-full .rbc-event-content")).toContainText("3:00");
 }
+
+test("the top-bar timer keeps its width and right-aligned controls when a short block starts", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 29, 11) });
+  await seedCalendar(page, "standard", "Work");
+  await page.getByRole("button", { name: "Start timer", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Pause timer", exact: true })).toBeVisible();
+
+  const options = page.getByRole("button", { name: "Open timer options", exact: true });
+  const pill = options.locator("..");
+  const layout = () => options.evaluate((button) => {
+    const bounds = button.parentElement!.getBoundingClientRect();
+    return { width: bounds.width, endGap: bounds.right - button.getBoundingClientRect().right };
+  });
+  const block = pill.getByTitle(/^Work · \d+m left$/);
+  await expect(block).toBeHidden();
+  const before = await layout();
+  expect(before.width).toBeGreaterThanOrEqual(224);
+  expect(before.endGap).toBeLessThan(12);
+
+  await page.clock.fastForward("02:12:00");
+  await expect(block).toBeVisible();
+  expect(await layout()).toEqual(before);
+});
 
 for (const mode of ["standard", "pomodoro"] as const) {
   test(`${mode}: Calendar labels retain DOM identity across timer ticks, plan refreshes and menu changes`, async ({ page }) => {

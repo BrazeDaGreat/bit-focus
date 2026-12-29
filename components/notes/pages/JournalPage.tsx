@@ -10,6 +10,7 @@ import { docBlocks, nowIso } from "@/lib/note-pages/shared";
 import { plainText } from "@/lib/notes";
 import { PageItemSheet } from "./PageItemSheet";
 import { PageRichText } from "./PageRichText";
+import { usePageBodyFind } from "./usePageBodyFind";
 import type { PageEditorProps } from "./types";
 
 type JournalProps = PageEditorProps<"journal">;
@@ -24,12 +25,16 @@ export default function JournalPage(props: JournalProps) {
   return <JournalEntries key={props.revision} {...props} />;
 }
 
-function JournalEntries({ data, note, onChange, readOnly }: JournalProps) {
+function JournalEntries({ data, note, onChange, readOnly, find }: JournalProps) {
   const id = useId();
   const addButton = useRef<HTMLButtonElement>(null);
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<JournalEntry>();
   const entries = sortJournalEntries(data.entries);
+  const result = usePageBodyFind(find, entries, (entry) => {
+    if (draft) return false;
+    setSelectedId(entry.id);
+  });
   const selected = draft ?? entries.find((entry) => entry.id === selectedId);
   const rowId = (entryId: string) => `${id}-entry-${entryId}`;
 
@@ -108,6 +113,7 @@ function JournalEntries({ data, note, onChange, readOnly }: JournalProps) {
             </div>
           )}
           <PageRichText value={selected.body} noteUid={note.uid} readOnly={readOnly} label="Journal entry"
+            find={result?.id === selected.id ? result.find : undefined}
             placeholder="Write about your day…" className={readOnly ? undefined : "rounded-xl border bg-muted/30 focus-within:border-ring"}
             editorClassName={readOnly ? undefined : "min-h-48 px-3 py-2"} onChange={(body) => updateEntry({ body })} />
         </PageItemSheet>

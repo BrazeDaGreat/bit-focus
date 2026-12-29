@@ -145,20 +145,58 @@ function loadWorker(version: string, stores = new Map<string, Map<string, Respon
     clients: { claim: async () => {} },
     location: { origin: "https://app.test" },
   };
+  const network = { fetch: async () => new Response("", { status: 404 }) };
   runInNewContext(readFileSync("public/sw.js", "utf8"), {
     self, caches, Response, URL,
     importScripts: () => {},
-    fetch: async () => new Response("", { status: 404 }),
+    fetch: () => network.fetch(),
   });
   const run = async (type: string, event: Record<string, unknown> = {}) => {
-    let pending: Promise<unknown> = Promise.resolve();
-    handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => { pending = p; }, respondWith: (p: Promise<unknown>) => { pending = p; } });
-    return pending;
+    let response: Promise<Response> | undefined;
+    const tasks: Promise<unknown>[] = [];
+    handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => tasks.push(p), respondWith: (p: Promise<Response>) => { response = p; } });
+    const result = await response;
+    await Promise.all(tasks);
+    return result;
   };
-  return { run, stores, open, skipped: () => skipped };
+  return { run, stores, open, network, caches, skipped: () => skipped };
 }
 
 const builds = (stores: Map<string, unknown>) => [...stores.keys()].filter((k) => k.startsWith("bitfocus-"));
+
+test("an unavailable cache never blocks online pages or chunks", async () => {
+  const worker = loadWorker("new");
+  worker.caches.open = async () => { throw new Error("storage unavailable"); };
+  worker.network.fetch = async () => new Response("online");
+  for (const [mode, path] of [["navigate", "/focus"], ["cors", "/_next/static/chunk.js"]]) {
+    const request = { method: "GET", mode, url: "https://app.test" + path };
+    assert.equal(await (await worker.run("fetch", { request }))?.text(), "online");
+  }
+});
+
+test("a rejected cache write leaves the network response usable", async () => {
+  const worker = loadWorker("new");
+  const cache = await worker.open("bitfocus-new");
+  worker.caches.open = async () => cache;
+  cache.put = async () => { throw new Error("quota exceeded"); };
+  worker.network.fetch = async () => new Response("chunk");
+  const request = { method: "GET", mode: "cors", url: "https://app.test/_next/static/a.js" };
+  assert.equal(await (await worker.run("fetch", { request }))?.text(), "chunk");
+});
+
+test("tablet Stats is installed offline and a temporary server error can use the cached page", async () => {
+  const worker = loadWorker("new");
+  worker.network.fetch = async () => new Response("app shell");
+  await worker.run("install");
+  const cache = await worker.open("bitfocus-new");
+  assert.equal(await (await cache.match("/stats"))?.text(), "app shell");
+  const request = { method: "GET", mode: "navigate", url: "https://app.test/stats" };
+  await cache.put(request as never, new Response("cached stats"));
+  worker.network.fetch = async () => new Response("down", { status: 503 });
+  assert.equal(await (await worker.run("fetch", { request }))?.text(), "cached stats");
+  worker.network.fetch = async () => new Response("missing", { status: 404 });
+  assert.equal((await worker.run("fetch", { request }))?.status, 404);
+});
 
 test("a new worker waits until the page asks", async () => {
   const worker = loadWorker("b");

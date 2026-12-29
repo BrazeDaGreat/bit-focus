@@ -145,6 +145,30 @@ async function seedWorkspace(page: Page, withAI = false) {
   ).toBeVisible();
 }
 
+test("brain dump jumps to invalid drafts and confirms existing titles before adding", async ({ page }) => {
+  await page.route("**/api/models", route => route.fulfill({ json: { models: [] } }));
+  await page.route("**/api/task-drafts", route => route.fulfill({ json: { tasks: [
+    { title: "Check links" }, { title: "Review copy" },
+  ] } }));
+  await seedWorkspace(page, true);
+  await page.goto("/projects?project=1");
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Brain dump text").fill("check links and review copy");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+  const estimate = dialog.getByLabel("Task 2 estimate");
+  await estimate.fill("oops");
+  await expect(estimate).toHaveAttribute("aria-invalid", "true");
+  await dialog.getByRole("button", { name: "Go to first issue" }).click();
+  await expect(estimate).toBeFocused();
+  await estimate.fill("45m");
+  await expect(dialog.getByText(/1 draft matches an existing task title/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Add 2 tasks" }).click();
+  await dialog.getByRole("button", { name: "Add anyway" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open Review copy", exact: true })).toHaveCount(2);
+});
+
 test("brain dump reviews, edits and saves only selected tasks in the current project", async ({ page }) => {
   await page.route("**/api/models", (route) => route.fulfill({ json: { models: [{ id: "test-model" }] } }));
   const requests: Record<string, unknown>[] = [];
@@ -153,9 +177,9 @@ test("brain dump reviews, edits and saves only selected tasks in the current pro
     if (requests.length === 1)
       return route.fulfill({ status: 502, json: { error: "Try again." } });
     return route.fulfill({ json: { tasks: [
-      { title: "Send quote", notes: "Include VAT", day: "2027-04-21", time: "14:30" },
+      { title: "Send quote", notes: "Include VAT", tags: ["Work", "Invented"], day: "2027-04-21", time: "14:30" },
       { title: "Skip this" },
-      { title: "Call Noor", notes: "Ask for logo" },
+      { title: "Call Noor", notes: "Ask for logo", tags: ["Work"] },
     ] } });
   });
   await seedWorkspace(page, true);
@@ -171,9 +195,16 @@ test("brain dump reviews, edits and saves only selected tasks in the current pro
   await expect(dialog.getByLabel("Brain dump text")).toHaveValue(source);
   await dialog.getByLabel("Brain dump text").press("Control+Enter");
   await expect(dialog.getByLabel("Task 1 notes")).toHaveValue("Include VAT");
-  expect(requests[1]).toEqual({ baseUrl: "https://example.com/v1", apiKey: "test", modelId: "test-model", text: source, today: expect.any(String) });
+  expect(requests[1]).toEqual({ baseUrl: "https://example.com/v1", apiKey: "test", modelId: "test-model", text: source, today: expect.any(String), availableTags: ["Work", "Personal"] });
   await dialog.getByLabel("Task 1 title").fill("Send revised quote");
   await dialog.getByLabel("Task 1 notes").fill("<header> & VAT");
+  await dialog.getByRole("button", { name: "Task 1 tags: Work", exact: true }).click();
+  const workTag = page.getByRole("menuitemcheckbox", { name: "Work", exact: true });
+  await expect(workTag).toBeChecked();
+  await page.getByRole("menuitemcheckbox", { name: "Personal", exact: true }).click();
+  await workTag.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("button", { name: "Task 1 tags: Personal", exact: true })).toBeVisible();
   await dialog.getByLabel("Include task 2").click();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -208,10 +239,13 @@ test("brain dump reviews, edits and saves only selected tasks in the current pro
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel("New task title")).toHaveValue("");
   await page.reload();
-  await expect(page.getByRole("button", { name: "Open Call Noor", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Call Noor", exact: true })).toContainText("Work");
   await expect(page.getByRole("button", { name: "Open Skip this" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open Send revised quote", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Task notes", exact: true })).toHaveText("<header> & VAT");
+  const tags = page.getByRole("group", { name: "Task tags" });
+  await expect(tags.getByRole("button", { name: "Personal", pressed: true })).toBeVisible();
+  await expect(tags.getByRole("button", { name: "Work", pressed: false })).toBeVisible();
 });
 
 test("brain dump saves project headings, shorthand deadlines and estimates in one batch", async ({ page }) => {
@@ -287,6 +321,10 @@ test("phone brain dump keeps the action visible for dozens of tasks", async ({ p
   await dialog.getByRole("button", { name: "Draft tasks" }).click();
   const save = dialog.getByRole("button", { name: "Add 35 tasks" });
   await expect(save).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole("button", { name: "Task 1 tags: Add tags", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Work", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("button", { name: "Task 1 tags: Work", exact: true })).toBeVisible();
   await dialog.getByLabel("Task 35 title").scrollIntoViewIfNeeded();
   await expect(dialog.getByLabel("Task 35 title")).toBeInViewport();
   await expect(save).toBeInViewport({ ratio: 1 });
@@ -320,13 +358,13 @@ test("desktop task flow, migration, focus, calendar, and weekly review", async (
   await expect(page.getByLabel("Task project", { exact: true })).toHaveText(
     "Website",
   );
-  await page.getByLabel("Task deadline", { exact: true }).click();
+  await page.getByRole("button", { name: "Task deadline", exact: true }).click();
   await page.screenshot({
     path: "test-results/tasks-deadline-picker.png",
     animations: "disabled",
   });
   await page.getByRole("button", { name: /^Today \(/ }).click();
-  await expect(page.getByLabel("Task deadline", { exact: true })).toHaveText(
+  await expect(page.getByRole("button", { name: "Task deadline", exact: true })).toHaveText(
     "Today",
   );
   await page.getByRole("button", { name: "1h", exact: true }).click();
@@ -351,7 +389,7 @@ test("desktop task flow, migration, focus, calendar, and weekly review", async (
     .getByRole("button", { name: "Start focus on Ship new task flow" })
     .click();
   await expect(
-    page.getByRole("button", { name: "Pause", exact: true }).last(),
+    page.getByRole("button", { name: "Pause timer", exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Website" })).toBeVisible();
@@ -414,9 +452,9 @@ test("desktop task flow, migration, focus, calendar, and weekly review", async (
   await expect(page.getByText("Plant tomatoes", { exact: true })).toBeVisible();
   await page.goto("/calendar");
   await expect(
-    page.getByText("Due · Review copy", { exact: true }).first(),
+    page.locator(".calendar-deadline").getByText("Review copy", { exact: true }),
   ).toBeVisible();
-  await page.getByText("Due · Review copy", { exact: true }).first().click();
+  await page.locator(".calendar-deadline").getByText("Review copy", { exact: true }).click();
   await expect(page.getByLabel("Task title", { exact: true })).toHaveValue(
     "Review copy",
   );
@@ -467,7 +505,7 @@ test("timer saves multiple stretches against the task and its chosen primary tag
   await page
     .getByRole("button", { name: "Start focus on Review copy" })
     .click();
-  await page.getByRole("button", { name: "Pause", exact: true }).last().click();
+  await page.getByRole("button", { name: "Pause timer", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("pomoRunning")))
     .toBe("0");
@@ -490,7 +528,7 @@ test("timer saves multiple stretches against the task and its chosen primary tag
   await page.reload();
   await expect(page.getByText("Current task", { exact: true })).toBeVisible();
   await page
-    .getByRole("button", { name: "Reset the timer", exact: true })
+    .getByRole("button", { name: "End & save", exact: true })
     .click();
   await expect
     .poll(() =>
@@ -535,10 +573,12 @@ test("calendar creates another block linked to the same task", async ({
   page.on("response", (response) => {
     if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
   });
+  // Keep the new block and the seeded one inside the upcoming 14-day window.
+  await page.clock.setFixedTime(new Date(2026, 11, 15, 8));
   await seedWorkspace(page);
   await page.goto("/calendar");
   await expect(
-    page.getByText("Due · Review copy", { exact: true }),
+    page.locator(".calendar-deadline").getByText("Review copy", { exact: true }),
   ).toBeVisible();
   const dayIndex = await page.evaluate(() => (new Date().getDay() + 6) % 7);
   const slot = page
@@ -553,8 +593,9 @@ test("calendar creates another block linked to the same task", async ({
   await page.mouse.down();
   await page.mouse.move(box.x + 10, box.y + box.height * 2.5, { steps: 12 });
   await page.mouse.up();
-  await page.getByLabel("Task for calendar block").selectOption("test-task");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Link a task" }).click();
+  await page.getByRole("button", { name: "Review copy", exact: true }).click();
+  await page.getByRole("button", { name: "Create block", exact: true }).click();
   await page.screenshot({
     path: "test-results/tasks-calendar.png",
     fullPage: true,
@@ -581,9 +622,9 @@ test("calendar creates another block linked to the same task", async ({
       }),
     )
     .toBe(2);
-  await page.getByText("Due · Review copy", { exact: true }).click();
+  await page.locator(".calendar-deadline").getByText("Review copy", { exact: true }).click();
   await expect(
-    page.getByText("Calendar blocks · 2", { exact: true }),
+    page.getByText("Calendar blocks · 2 in the next 14 days", { exact: true }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

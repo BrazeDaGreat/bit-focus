@@ -14,6 +14,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { usePomoStatus } from "@/hooks/PomoContext";
+import { useQuietFocus } from "@/hooks/useQuietFocus";
 import { useAuth } from "@/hooks/useAuth";
 import { useFocus } from "@/hooks/useFocus";
 import { usePreferences } from "@/hooks/usePreferences";
@@ -86,10 +87,12 @@ export default function StorageCare(): null {
   const sessionsHeld = useFocus((s) => s.focusSessions.length);
   const authReady = useAuth((s) => s.ready);
   const signedIn = useAuth((s) => s.user !== null);
-  const { state, getTimer } = usePomoStatus();
+  const { getTimer } = usePomoStatus();
+  const quiet = useQuietFocus();
   const spoke = useRef(false);
 
   useEffect(() => {
+    if (quiet) return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
@@ -125,10 +128,10 @@ export default function StorageCare(): null {
       active = false;
       clearTimeout(timer);
     };
-  }, [sessionsHeld]);
+  }, [sessionsHeld, quiet]);
 
   useEffect(() => {
-    if (!authReady || signedIn) return;
+    if (!authReady || signedIn || quiet) return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
@@ -160,12 +163,15 @@ export default function StorageCare(): null {
       active = false;
       clearTimeout(timer);
     };
-  }, [authReady, signedIn, getTimer]);
+  }, [authReady, signedIn, getTimer, quiet]);
 
   // Nothing about backups belongs on top of a running session.
   useEffect(() => {
-    if (state.isRunning) toast.dismiss(REMINDER_TOAST_ID);
-  }, [state.isRunning]);
+    if (quiet) {
+      toast.dismiss(REMINDER_TOAST_ID);
+      toast.dismiss("storage-protection");
+    }
+  }, [quiet]);
 
   return null;
 }

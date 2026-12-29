@@ -60,13 +60,13 @@ test("failed task notes recover after reload and retry keeps latest edits", asyn
   const section = page.getByRole("region", { name: "Task notes and attachments" });
   await notes.fill("Unsaved recovery");
   await notes.press("ControlOrMeta+s");
-  await expect(section.getByRole("status")).toHaveText("Could not save. Draft kept on this device.");
+  await expect(section.getByRole("status")).toHaveText("Save failed. Draft kept on this device.");
   expect(await page.evaluate((key) => localStorage.getItem(key), `${prefix}notes-A`)).toBe("<p>Unsaved recovery</p>");
   expect(await body(page, 1)).toBe("<p>Stored A</p>");
 
   await page.reload();
   await expect(notes).toHaveText("Unsaved recovery");
-  await expect(section.getByRole("status")).toContainText("Could not save");
+  await expect(section.getByRole("status")).toContainText("Save failed");
   await notes.fill("Unsaved recovery plus newer typing");
   await notes.press("ControlOrMeta+s");
   await expect(section.getByRole("button", { name: "Retry save" })).toBeVisible();
@@ -145,7 +145,7 @@ test("an old editor cannot save into a restored task that reused its local ID", 
   const notes = page.getByRole("textbox", { name: "Task notes", exact: true });
   await notes.fill("Old task local edits");
   await notes.press("ControlOrMeta+s");
-  await expect(page.getByRole("region", { name: "Task notes and attachments" }).getByRole("status")).toContainText("Could not save");
+  await expect(page.getByRole("region", { name: "Task notes and attachments" }).getByRole("status")).toContainText("Save failed");
   expect(await body(page, 1)).toBe("<p>Replacement body</p>");
   expect(await page.evaluate((key) => localStorage.getItem(key), `${prefix}notes-A`)).toBe("<p>Old task local edits</p>");
 });

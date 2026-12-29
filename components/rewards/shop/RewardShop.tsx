@@ -7,9 +7,10 @@ import { ResponsiveDialog } from "@/components/ui/mobile-drawer";
 import LoadError from "@/components/LoadError";
 import { ShopSkeleton } from "@/components/rewards/RewardsSkeleton";
 import { useRewards, selectBalance } from "@/hooks/useRewards";
+import { useTag } from "@/hooks/useTag";
 import { useRewardSettings } from "@/hooks/useRewardSettings";
 import type { RewardItem } from "@/lib/db";
-import { priceOf, redemptionsOf } from "@/lib/rewards";
+import { priceOf, rateFor, redemptionsOf } from "@/lib/rewards";
 import { cn } from "@/lib/utils";
 import { ItemFormDialog } from "./ItemFormDialog";
 import { RedeemDialog } from "./RedeemDialog";
@@ -33,7 +34,10 @@ export function RewardShop() {
   const getTotalDiscount = useRewards((s) => s.getTotalDiscount);
   const balance = useRewards(selectBalance);
   const categories = useRewardSettings((s) => s.categories);
-  const rate = useRewardSettings((s) => s.rate);
+  const baseRate = useRewardSettings((s) => s.rate);
+  const tagRates = useRewardSettings((s) => s.tagRates);
+  const tag = useTag((s) => s.tag);
+  const rate = rateFor(tag ?? undefined, { rate: baseRate, tagRates });
   const debtCap = useRewardSettings((s) => s.debtCap);
   const moveCategory = useRewardSettings((s) => s.moveCategory);
   const [search, setSearch] = useState("");
@@ -143,7 +147,7 @@ export function RewardShop() {
           <div className="ml-auto flex items-center gap-1"><button type="button" className={cn(QUIET, "w-10 px-0")} aria-label="Shop view and category actions" aria-haspopup="menu" title="Shop view and category actions" onClick={openMenu}><MoreHorizontal aria-hidden className="size-4" /></button><button type="button" className={PRIMARY} disabled={!loaded} onClick={() => setForm({})}><Plus aria-hidden className="size-4" />Add item</button></div>
         </div>
         {!loaded ? (loadError ? <LoadError what="your rewards" retry={loadRewards} /> : <ShopSkeleton />)
-          : matches.length ? <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{matches.map(item => <RewardItemCard key={item.uid ?? item.id} item={item} items={items} ledger={ledger} categories={categories} discount={discount} balance={balance} rate={rate} debtCap={debtCap} now={now} busy={quickRedeeming} onEdit={item => setForm({ item })} onRedeem={(item, immediately) => { void redeem(item, immediately); }} />)}</div>
+          : matches.length ? <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{matches.map(item => <RewardItemCard key={item.uid ?? item.id} item={item} items={items} ledger={ledger} categories={categories} discount={discount} balance={balance} rate={rate} tag={tag ?? undefined} debtCap={debtCap} now={now} busy={quickRedeeming} onEdit={item => setForm({ item })} onRedeem={(item, immediately) => { void redeem(item, immediately); }} />)}</div>
             : <div className="rounded-xl bg-muted/40 p-5"><p className="text-sm font-medium">{emptyTitle}</p><p className="mt-1 text-xs text-muted-foreground">{emptyHint}</p></div>}
       </>}
     </ShopContextMenu>

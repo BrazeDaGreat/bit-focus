@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { POST } from "../app/api/task-drafts/route";
+import { reviewBrainDump } from "../components/tasks/brain-dump-review";
 import { draftBatchFor, draftFields, groupDrafts, MAX_DUMP_LENGTH } from "../lib/task-drafts";
-import { descriptionText } from "../lib/tasks";
+import { descriptionText, type Task } from "../lib/tasks";
 
 const input = {
   baseUrl: "https://example.com/v1/",
@@ -59,6 +60,49 @@ test("draft fields preserve literal notes and local deadlines", () => {
   assert.deepEqual(dateOnly.dueDate, new Date(2028, 1, 29));
   assert.equal(undated.dueDate, null);
   assert.equal(undated.description, "");
+  assert.deepEqual(tasks[2].tags, []);
+});
+
+test("review flags invalid included fields and ignores skipped tasks and destinations", () => {
+  const { tasks } = draftBatch.parse({ tasks: [
+    { title: "Fix me", project: "Missing" },
+    { title: "Skip me", project: "Skipped" },
+    { title: "Time without date" },
+  ] });
+  const groups = groupDrafts(tasks, [], null);
+  Object.assign(groups[0].tasks[0], { title: " ", estimate: "some time", day: "2027-02-29" });
+  Object.assign(groups[1].tasks[0], { included: false, title: "", estimate: "bad" });
+  groups[2].tasks[0].time = "11:00";
+  const [invalid, skipped, undated] = reviewBrainDump(groups, new Set(), []);
+
+  assert.equal(invalid.invalidDestination, true);
+  assert.equal(invalid.rows[0].titleInvalid, true);
+  assert.equal(invalid.rows[0].estimateInvalid, true);
+  assert.equal(invalid.rows[0].deadlineInvalid, "day");
+  assert.equal(skipped.invalidDestination, false);
+  assert.equal(skipped.rows[0].titleInvalid, false);
+  assert.equal(skipped.rows[0].estimateInvalid, false);
+  assert.equal(undated.rows[0].deadlineInvalid, "day");
+});
+
+test("review matches normalized titles, preferring the same project and ignoring trash", () => {
+  const { tasks } = draftBatch.parse({ tasks: [
+    { title: "Send quote" }, { title: "Check Model" }, { title: "Released" }, { title: "Skipped" },
+  ] });
+  const groups = groupDrafts(tasks, [], 8);
+  groups[0].tasks[3].included = false;
+  const existing = (id: number, title: string, fields: Partial<Task> = {}): Task => ({
+    id, title, description: "", tags: [], priority: 0, order: 0, estimateMinutes: 0,
+    createdAt: new Date(), updatedAt: new Date(), ...fields,
+  });
+  const rows = reviewBrainDump(groups, new Set([8]), [
+    existing(1, "Send Quote", { projectId: 3 }),
+    existing(2, " Ｓend   QUOTE ", { projectId: 8, completedAt: new Date() }),
+    existing(3, "check model", { projectId: 3 }),
+    existing(4, "Released", { deletedAt: new Date() }),
+    existing(5, "Skipped"),
+  ])[0].rows;
+  assert.deepEqual(rows.map(({ duplicate }) => duplicate?.id), [2, 3, undefined, undefined]);
 });
 
 test("rejects invalid drafts as a batch and malformed requests before generation", async () => {
@@ -71,24 +115,25 @@ test("rejects invalid drafts as a batch and malformed requests before generation
 });
 
 test("route uses the configured model and returns only validated draft fields", async (t) => {
-  let responseText = '```json\n{"tasks":[{"title":"Send quote","projectId":77,"completedAt":"today","notes":"VAT"}]}\n```';
+  const availableTags = ["Work", "Personal"];
+  let responseText = '```json\n{"tasks":[{"title":"Send quote","projectId":77,"completedAt":"today","notes":"VAT","tags":[" work ","Work","Personal","Invented"]}]}\n```';
   const provider = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(String(url), "https://example.com/v1/chat/completions");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-key");
     const body = JSON.parse(String(init.body));
     assert.equal(body.model, input.modelId);
-    assert.deepEqual(JSON.parse(body.messages.at(-1).content), { today: input.today, text: input.text });
+    assert.deepEqual(JSON.parse(body.messages.at(-1).content), { today: input.today, text: input.text, availableTags });
     assert.equal(body.tools, undefined);
     return Response.json({
       id: "response", created: 1, model: input.modelId,
       choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: responseText } }],
     });
   });
-  const response = await POST(request());
+  const response = await POST(request({ availableTags }));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response.json(), { tasks: [{ title: "Send quote", notes: "VAT", day: "", time: "", project: "", estimateMinutes: 0 }] });
+  assert.deepEqual(await response.json(), { tasks: [{ title: "Send quote", notes: "VAT", tags: ["Work", "Personal"], day: "", time: "", project: "", estimateMinutes: 0 }] });
   responseText = "invalid model output";
-  assert.equal((await POST(request())).status, 422);
+  assert.equal((await POST(request({ availableTags }))).status, 422);
   assert.equal(provider.mock.callCount(), 2);
 });

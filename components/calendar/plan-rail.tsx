@@ -15,19 +15,17 @@ import {
   ChevronRight,
   GripVertical,
 } from "lucide-react";
-import { toast } from "sonner";
-import { useTimeblocks } from "@/hooks/useTimeblocks";
 import { useProjects } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { useFocus } from "@/hooks/useFocus";
 import LoadError from "@/components/LoadError";
-import { saveFailed } from "@/lib/save-error";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { taskDeadline, type Task } from "@/lib/tasks";
 import { dayKey } from "@/lib/timeblocks";
 import { cn } from "@/lib/utils";
 import {
   CONTROL,
+  DAY_SHIFT_OPTIONS,
   FIELD,
   QUIET,
   durationLabel,
@@ -126,6 +124,7 @@ interface RailProps {
   onPlanTask: (task: Task) => void;
   onDragTask: (task: Task | null) => void;
   canShift: boolean;
+  onShiftPreview: (minutes: number, returnFocus?: HTMLElement | null) => void;
   review: {
     total: number;
     count: number;
@@ -142,34 +141,17 @@ export function PlanRail({
   onPlanTask,
   onDragTask,
   canShift,
+  onShiftPreview,
   review,
 }: RailProps) {
   const projects = useProjects((state) => state.projects);
   const [query, setQuery] = useState("");
-  const [shifting, setShifting] = useState(false);
-  const shiftRestOfDay = useTimeblocks((state) => state.shiftRestOfDay);
   const tasksFailed = useTasks((state) => state.error !== null && state.tasks.length === 0);
   const sessionsFailed = useFocus((state) => state.loadError !== null && state.focusSessions.length === 0);
   const unscheduled = tasks.filter((task) => !plannedTasks.has(task.uid || ""));
   const filtered = unscheduled.filter((task) =>
     task.title.toLowerCase().includes(query.toLowerCase()),
   );
-  async function shift(minutes: number) {
-    setShifting(true);
-    try {
-      const count = await shiftRestOfDay(minutes);
-      toast.success(
-        `${count} ${count === 1 ? "block" : "blocks"} shifted ${minutes < 0 ? "earlier" : "later"}`,
-        {
-          description: `${Math.abs(minutes)} minutes · today only`,
-        },
-      );
-    } catch (error) {
-      saveFailed("the new times", error, () => void shift(minutes));
-    } finally {
-      setShifting(false);
-    }
-  }
   return (
     <div className="space-y-6">
       <Zone>Plan</Zone>
@@ -266,19 +248,16 @@ export function PlanRail({
             Move today’s current and upcoming blocks together.
           </p>
           <div className="flex flex-wrap gap-1">
-            {[15, 30, 60, -15].map((minutes) => (
+            {DAY_SHIFT_OPTIONS.map(([minutes, label]) => (
               <button
                 key={minutes}
-                disabled={shifting}
                 className={cn(
                   CONTROL,
                   "px-2 font-mono tabular-nums text-muted-foreground hover:bg-muted/60",
                 )}
-                onClick={() => void shift(minutes)}
+                onClick={(event) => onShiftPreview(minutes, event.currentTarget)}
               >
-                {minutes === 60
-                  ? "+1h"
-                  : `${minutes > 0 ? "+" : "−"}${Math.abs(minutes)}m`}
+                {label}
               </button>
             ))}
           </div>

@@ -39,6 +39,7 @@ export interface CalendarEvent {
   /** "pending" is the outline of a selection while its editor is open. */
   kind: "block" | "session" | "deadline" | "pending";
   occurrence?: TimeblockOccurrence;
+  overlapping?: boolean;
   sessions?: FocusSession[];
   taskUid?: string;
   allDay?: boolean;
@@ -101,6 +102,7 @@ export const PRIMARY = `${CONTROL} bg-primary text-primary-foreground`;
 export const FIELD =
   "h-9 w-full min-w-0 rounded-lg bg-muted/60 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const ZOOM = { compact: 36, normal: 64, expanded: 112 };
+export const DAY_SHIFT_OPTIONS = [[15, "+15m"], [30, "+30m"], [60, "+1h"], [-15, "−15m"]] as const;
 
 export function periodRange(date: Date, view: CalendarView) {
   if (view === "day")

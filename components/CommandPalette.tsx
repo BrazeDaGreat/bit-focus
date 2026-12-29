@@ -20,6 +20,8 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type JSX, type 
 import * as Dialog from "@radix-ui/react-dialog";
 import { format } from "date-fns";
 import { Command, defaultFilter } from "cmdk";
+import { commandWeight, readHistory, recordCommand } from "@/lib/command-history";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -90,10 +92,17 @@ const PAGES: { title: string; url: string; key?: string; feature?: FeatureKey }[
 ];
 
 export default function CommandPalette(): JSX.Element {
+  const focus = useDialogFocus();
   const paletteOpen = useCommandPalette((s) => s.paletteOpen);
   const setPaletteOpen = useCommandPalette((s) => s.setPaletteOpen);
   const [search, setSearch] = useState("");
   const [editingTimings, setEditingTimings] = useState(false);
+  const commandInput = useRef<HTMLInputElement>(null);
+  function backToCommands() {
+    setEditingTimings(false);
+    requestAnimationFrame(() => commandInput.current?.focus());
+  }
+  const history = useMemo(() => paletteOpen ? readHistory() : undefined, [paletteOpen]);
   const router = useRouter();
   const { setTheme, theme } = useTheme();
   // Status only: the header strip is the one part that follows the clock.
@@ -246,6 +255,40 @@ export default function CommandPalette(): JSX.Element {
     trimmed.length <= 32 &&
     !savedTags.some((t) => t.t.toLowerCase() === trimmed.toLowerCase());
 
+  // Move high-value items into one short group without duplicating options.
+  const shortcuts = [
+    ...PAGES.filter(page => !page.feature || featureToggles[page.feature]).map(page => ({
+      id: page.url, title: page.title, value: `page ${page.title}`, icon: <FaArrowRight />,
+      shortcut: page.key, keywords: ["go", "open", "page"], action: () => router.push(page.url),
+    })),
+    { id: "notepad", title: "Toggle the notepad", value: "Toggle the notepad", icon: <FaNoteSticky />,
+      shortcut: "Alt N", keywords: ["notes", "calculator"], action: () => {
+        const pad = useNotepad.getState();
+        pad.setIsOpen(!pad.isOpen);
+      } },
+    { id: "keys", title: "Show keyboard shortcuts", value: "Show keyboard shortcuts", icon: <FaRegKeyboard />,
+      shortcut: "?", keywords: ["keys", "hotkeys"], action: () => useShortcutsDialog.getState().setHelpOpen(true) },
+    { id: "backup", title: "Export a backup", value: "Export a backup", icon: <FaFileExport />,
+      shortcut: undefined, keywords: ["backup", "download", "data"], action: () => {
+        SaveManager.exportData({ includeAttachments: true })
+          .then(() => toast.success("Backup exported.", { id: "backup-export" }))
+          .catch(() => toast.error("Export failed. Try again from the data menu."));
+      } },
+  ].map(item => ({ ...item, score: history ? commandWeight(history, item.id) : 0 }));
+  const suggested = search ? [] : shortcuts.filter(item => item.score > 0 && item.id !== history?.pages[0])
+    .sort((a, b) => b.score - a.score).slice(0, 3);
+  const renderShortcut = (item: typeof shortcuts[number]) => (
+    <Item key={item.id} icon={item.icon} value={item.value} shortcut={item.shortcut}
+      keywords={item.id === "/settings" ? [...item.keywords, "preferences", "options"] : item.keywords}
+      onSelect={run(() => { recordCommand(item.id); item.action(); })}>
+      {item.title}
+    </Item>
+  );
+  const others = (group: "App" | "Go to") => (
+    <Command.Group heading={group}>
+      {shortcuts.filter(item => !suggested.includes(item) && item.id.startsWith("/") === (group === "Go to")).map(renderShortcut)}
+    </Command.Group>
+  );
   const commands = !editingTimings && (
     <Command
       onKeyDown={handleKeyDown}
@@ -253,7 +296,14 @@ export default function CommandPalette(): JSX.Element {
       filter={(value, query, keywords) => {
         // Focus history results are already matched by searchFocusHistory.
         if (value.startsWith("focus-history ")) return 1;
-        if (!value.startsWith("note ")) return defaultFilter(value, query, keywords);
+        if (!value.startsWith("note ")) {
+          const base = defaultFilter(value, query, keywords);
+          if (!base) return 0;
+          const item = shortcuts.find(entry => entry.value === value);
+          const exact = item?.title.toLowerCase() === query.trim().toLowerCase();
+          const relevant = hasElapsed && /^(pause|resume|end & save|discard session|skip the break)/i.test(value);
+          return exact ? 2 : base * (1 + Math.min(0.24, (item?.score ?? 0) * 0.06) + (relevant ? 0.2 : 0));
+        }
         return matchesNoteSearch(value, query, keywords) ? 1 : 0;
       }}
       loop
@@ -263,7 +313,7 @@ export default function CommandPalette(): JSX.Element {
       <div className="flex items-center gap-2.5 border-b px-4">
         <FaMagnifyingGlass className="size-3.5 shrink-0 text-muted-foreground" />
         <Command.Input
-          autoFocus
+          ref={commandInput}
           value={search}
           onValueChange={setSearch}
           placeholder="Type a command or plan “Study tomorrow 2-4pm”…"
@@ -291,6 +341,7 @@ export default function CommandPalette(): JSX.Element {
           </Command.Group>
         )}
 
+        {suggested.length > 0 && !hasElapsed && <Command.Group heading="Suggested">{suggested.map(renderShortcut)}</Command.Group>}
         {/* ── Timer ── */}
         <Command.Group heading="Timer">
           <Item
@@ -301,14 +352,14 @@ export default function CommandPalette(): JSX.Element {
           >
             {state.isRunning ? "Pause the timer" : hasElapsed ? "Resume the timer" : "Start the timer"}
           </Item>
-          {hasElapsed && !isBreak && (
-            <Item icon={<FaForwardFast />} onSelect={run(reset)} shortcut="Shift R" keywords={["stop", "end", "save"]}>
-              Reset and save the session
+          {state.endLabel && !isBreak && (
+            <Item icon={<FaForwardFast />} onSelect={run(reset)} shortcut="Shift R" keywords={["stop", "end", "save", "reset"]}>
+              {state.endLabel}
             </Item>
           )}
           {isBreak && (
             <Item icon={<FaForwardFast />} onSelect={run(reset)} shortcut="N">
-              Skip the break
+              Skip break
             </Item>
           )}
           {isPomodoro && hasElapsed && (
@@ -350,6 +401,7 @@ export default function CommandPalette(): JSX.Element {
           </Item>
         </Command.Group>
 
+        {suggested.length > 0 && hasElapsed && <Command.Group heading="Suggested">{suggested.map(renderShortcut)}</Command.Group>}
         {/* ── Tags ── */}
         <Command.Group heading="Tag">
           {offerNewTag && (
@@ -427,20 +479,7 @@ export default function CommandPalette(): JSX.Element {
           </Command.Group>
         )}
 
-        <Command.Group heading="Go to">
-          {PAGES.filter((p) => !p.feature || featureToggles[p.feature]).map((page) => (
-            <Item
-              key={page.url}
-              icon={<FaArrowRight />}
-              onSelect={run(() => router.push(page.url))}
-              value={`page ${page.title}`}
-              keywords={["go", "open", "page"]}
-              shortcut={page.key}
-            >
-              {page.title}
-            </Item>
-          ))}
-        </Command.Group>
+        {others("Go to")}
 
         {/* ── Projects ── */}
         {featureToggles.projects && projects.length > 0 && (
@@ -563,7 +602,11 @@ export default function CommandPalette(): JSX.Element {
               <Item
                 key={note.uid ?? note.id}
                 icon={<ProjectIcon name={note.icon ?? "FileText"} />}
-                onSelect={run(() => router.push(noteHref(note)))}
+                onSelect={run(() => {
+                  const query = search.trim();
+                  const bodyMatch = note.uid && query && !title.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+                  router.push(noteHref(note) + (bodyMatch ? `&find=${encodeURIComponent(query)}` : ""));
+                })}
                 value={`note ${note.uid ?? note.id} ${noteTitle(note)}`}
                 keywords={["notes", "page", title, text]}
                 description={!title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()) ? noteSearchSnippet(text, search) : undefined}
@@ -590,42 +633,7 @@ export default function CommandPalette(): JSX.Element {
           </Command.Group>
         )}
 
-        {/* ── App ── */}
-        <Command.Group heading="App">
-          <Item
-            icon={<FaNoteSticky />}
-            onSelect={run(() => {
-              const notepad = useNotepad.getState();
-              notepad.setIsOpen(!notepad.isOpen);
-            })}
-            shortcut="Alt N"
-            keywords={["notes", "calculator"]}
-          >
-            Toggle the notepad
-          </Item>
-          <Item icon={<FaGear />} onSelect={run(() => router.push("/settings"))} keywords={["preferences", "options"]}>
-            Open settings
-          </Item>
-          <Item
-            icon={<FaRegKeyboard />}
-            onSelect={run(() => useShortcutsDialog.getState().setHelpOpen(true))}
-            shortcut="?"
-            keywords={["keys", "hotkeys"]}
-          >
-            Show keyboard shortcuts
-          </Item>
-          <Item
-            icon={<FaFileExport />}
-            onSelect={run(() => {
-              SaveManager.exportData({ includeAttachments: true })
-                .then(() => toast.success("Backup exported.", { id: "backup-export" }))
-                .catch(() => toast.error("Export failed. Try again from the data menu."));
-            })}
-            keywords={["backup", "download", "data"]}
-          >
-            Export a backup
-          </Item>
-        </Command.Group>
+        {others("App")}
 
         <Command.Group heading="Theme">
           {THEMES.map((t) => {
@@ -671,12 +679,13 @@ export default function CommandPalette(): JSX.Element {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in-0" />
         <Dialog.Content
+          {...focus}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             if (!editingTimings) return;
             event.preventDefault();
             // Let the active duration input cancel its edit before going back.
-            if (!(event.target instanceof HTMLInputElement)) setEditingTimings(false);
+            if (!(event.target instanceof HTMLInputElement)) backToCommands();
           }}
           className="fixed left-1/2 top-[12dvh] z-50 max-h-[84dvh] w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-2xl border bg-popover text-popover-foreground shadow-2xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-[0.98] motion-safe:duration-150"
         >
@@ -687,7 +696,7 @@ export default function CommandPalette(): JSX.Element {
                   autoFocus
                   type="button"
                   aria-label="Back to commands"
-                  onClick={() => setEditingTimings(false)}
+                  onClick={backToCommands}
                   className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <FaArrowLeft className="size-3.5" />

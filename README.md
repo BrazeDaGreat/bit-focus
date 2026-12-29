@@ -6,7 +6,7 @@ Your local-first workspace for focused work, planning, and personal productivity
 
 BIT Focus combines a focus timer, time tracking, project planning, calendar timeblocking, rich text notes, gem rewards, ambient sound, and optional AI in one day-to-day workspace. Core features work without an account, and app data stays in your browser unless you explicitly connect an account or use an integration.
 
-> **Current version `v0.26.3-beta` · Latest LTS `v0.25.4`.** Phones get their own simple timer with Timer, Tasks and More. This release also adds crash and data recovery screens, updates that wait until you reload, a choice of what a reload does to a running timer, and much smaller pages. Export a `.bitf.json` backup regularly, especially before upgrading a self-hosted instance.
+> **Current version `v0.26.4` · LTS.** This update improves focus session recovery, reward saving, and offline reliability. Export a `.bitf.json` backup regularly, especially before upgrading a self-hosted instance. See the [LTS readiness checklist](./docs/release-0.26.4.md) for outstanding upgrade, device, and sync validation.
 
 ## Use BIT Focus
 
@@ -52,7 +52,7 @@ BIT Focus is designed around a practical daily loop:
 
 ### Focus environment
 
-- Ambience mixer with 19 loopable sounds and per-sound volume controls
+- Ambience mixer with 56 loopable sounds, search, selected sounds first, soft fades and per-sound volume controls. The [38 bundled CC0 tracks](./public/ambience/credits.md) load on demand.
 - Global pause and resume for the ambience mix
 - Embedded YouTube player on the Focus page
 - Floating notepad with quick jot (`J`), jot-to-task conversion, and global keyboard shortcuts (`Ctrl + K` / `⌘ + K` for the command palette, `?` for shortcuts)
@@ -124,6 +124,7 @@ Useful commands:
 | `pnpm start` | Serve the production build |
 | `pnpm test` | Run unit and regression tests in `tests/` |
 | `pnpm test:e2e` | Browser workflow regressions (app server on port 3001) |
+| `pnpm check:release` | Run unit tests, build with lint and type checks, then run Chromium workflows and offline checks against that build on port 3101 |
 | `pnpm exec tsc --noEmit` | Check TypeScript types |
 | `pnpm lint` | Run the configured Next.js lint command |
 
@@ -191,7 +192,7 @@ The main application routes live in `app/`, shared interface components in `comp
 
 Task deadlines, estimates, and focus time are distinct. Date-only deadlines retain their calendar day across time zones. Existing focus history is kept; only sessions started from a task gain task/project attribution. Calendar blocks can link to a task without adding scheduling fields to the task.
 
-Run `pnpm test` for unit and persistence regressions. For browser checks, install Chromium with `pnpm exec playwright install chromium`, start `pnpm dev --port 3001` in another terminal, then run `pnpm test:e2e`. To check the production app, run `pnpm build` and use `pnpm start --port 3001` instead. Offline service-worker behavior is enabled only in production.
+Run `pnpm test` for unit and persistence regressions. For browser checks, install Chromium with `pnpm exec playwright install chromium`, start `pnpm dev --port 3001` in another terminal, then run `pnpm test:e2e`. For release verification, stop the dev server and run `pnpm check:release`. Playwright starts and stops its own production server. Offline service-worker behavior is enabled only in production. See the [v0.26.4 LTS checklist](./docs/release-0.26.4.md) for upgrade and device checks.
 
 ## License
 

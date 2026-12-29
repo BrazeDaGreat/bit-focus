@@ -46,6 +46,7 @@
 import { create } from "zustand";
 import { persist, PersistStorage } from "zustand/middleware";
 import { saveFailed } from "@/lib/save-error";
+import type { SaveStatus } from "@/components/SaveStatusIndicator";
 import {
   clearAllJots,
   clearCompletedJots,
@@ -170,6 +171,9 @@ function evaluateExpression(expression: string): number {
  * This configuration ensures consistent data storage and retrieval
  * across browser sessions and tabs.
  */
+// Keep write status out of persist's own state updates.
+export const useNotepadSaveStatus = create<{ status: SaveStatus }>(() => ({ status: "saved" }));
+
 const storage: PersistStorage<NotepadState> = {
   /**
    * Retrieve notepad data from localStorage
@@ -189,10 +193,13 @@ const storage: PersistStorage<NotepadState> = {
    * @param {any} value - Notepad data to store
    */
   setItem: (key, value) => {
+    useNotepadSaveStatus.setState({ status: "saving" });
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      useNotepadSaveStatus.setState({ status: "saved" });
     } catch (error) {
       // The text stays on screen; the next edit tries again.
+      useNotepadSaveStatus.setState({ status: "error" });
       saveFailed("the notepad", error);
     }
   },

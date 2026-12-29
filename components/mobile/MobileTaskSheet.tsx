@@ -14,7 +14,8 @@ import { useEffect, useState, type JSX } from "react";
 import dynamic from "next/dynamic";
 import { addDays, nextMonday } from "date-fns";
 import { ChevronLeft, ChevronRight, Play, Star, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { deleteTask, useCompletingTasks, useTaskCompleting } from "@/components/tasks/task-actions";
+import { TaskUndoNotice } from "@/components/tasks/TaskUndoNotice";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTaskAttachments } from "@/hooks/useAttachments";
@@ -54,17 +55,12 @@ export default function MobileTaskSheet({
   onFocus: (task: Task) => void;
 }): JSX.Element {
   const tasks = useTasks((s) => s.tasks);
+  const completingTasks = useCompletingTasks();
   const project = useProjects((s) => s.projects).find((p) => p.id === task.projectId);
   const attachments = useTaskAttachments(task.uid);
   const parent = task.parentId != null ? tasks.find((row) => row.id === task.parentId) : undefined;
   const subtasks = tasks.filter((row) => row.parentId === task.id && !row.deletedAt).sort((a, b) => a.order - b.order);
   const starred = task.starredAt != null;
-
-  const remove = async () => {
-    if (!(await saveTask(task.id!, { deletedAt: new Date() }))) return;
-    toast("Task deleted", { action: { label: "Undo", onClick: () => void saveTask(task.id!, { deletedAt: null }) } });
-    onClose();
-  };
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -104,6 +100,7 @@ export default function MobileTaskSheet({
               <Star className={cn("size-6", starred && "fill-current")} aria-hidden="true" />
             </button>
           </div>
+          <div className="mx-auto mb-2 max-w-2xl px-4 empty:hidden"><TaskUndoNotice task={task} /></div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -139,7 +136,8 @@ export default function MobileTaskSheet({
                         aria-label={`Open ${child.title}`}
                         className="flex min-h-14 min-w-0 flex-1 touch-manipulation items-center gap-2 rounded-xl py-2 pr-3 pl-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                       >
-                        <span className={cn("min-w-0 flex-1 text-base break-words", child.completedAt && "text-muted-foreground line-through")}>
+                        <span className={cn("min-w-0 flex-1 text-base break-words",
+                          (child.completedAt || (child.id != null && completingTasks.has(child.id))) && "text-muted-foreground line-through")}>
                           {child.title}
                         </span>
                         <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -161,7 +159,7 @@ export default function MobileTaskSheet({
 
             <button
               type="button"
-              onClick={() => void remove()}
+              onClick={() => void deleteTask(task, onClose)}
               className="flex h-12 touch-manipulation items-center gap-3 self-start rounded-xl px-2 text-base font-medium text-destructive active:bg-destructive/12 focus-visible:outline-2 focus-visible:outline-destructive"
             >
               <Trash2 className="size-5" aria-hidden="true" />
@@ -176,6 +174,7 @@ export default function MobileTaskSheet({
 
 /** Wraps instead of scrolling sideways, and saves on leaving the field. */
 function TitleField({ task }: { task: Task }): JSX.Element {
+  const completing = useTaskCompleting(task);
   const [title, setTitle] = useState(task.title);
   useEffect(() => setTitle(task.title), [task.title]);
 
@@ -201,7 +200,8 @@ function TitleField({ task }: { task: Task }): JSX.Element {
           event.currentTarget.blur();
         }}
         onBlur={save}
-        className="col-start-1 row-start-1 resize-none overflow-hidden rounded-xl bg-transparent px-1 py-2 text-2xl leading-8 font-semibold tracking-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn("col-start-1 row-start-1 resize-none overflow-hidden rounded-xl bg-transparent px-1 py-2 text-2xl leading-8 font-semibold tracking-normal outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          (completing || task.completedAt) && "line-through")}
       />
     </div>
   );
