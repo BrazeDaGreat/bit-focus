@@ -10,7 +10,7 @@ export function BlockTimerLine({ className }: { className?: string }) {
 
   const title = titleOf(current);
   return (
-    <p data-block-timer-line className={cn("flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground", className)} title={`${title} · ${minutesLeft}m left`}>
+    <p className={cn("flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground", className)} title={`${title} · ${minutesLeft}m left`}>
       <span className="truncate">{title}</span>
       <span aria-hidden="true">·</span>
       <span className="shrink-0 font-mono tabular-nums">{minutesLeft}m left</span>

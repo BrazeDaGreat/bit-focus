@@ -48,10 +48,9 @@ import { ProjectIconPicker } from "@/components/tasks/ProjectIconPicker";
 import { useNotes } from "@/hooks/useNotes";
 import { noteTitle, type Note, noteIcon } from "@/lib/notes";
 import { saveFailed } from "@/lib/save-error";
+import { SaveStatusIndicator, type SaveStatus } from "@/components/SaveStatusIndicator";
 import { cn } from "@/lib/utils";
 import { NoteTemplateSubmenu } from "./NoteTemplates";
-
-export type SaveStatus = "saved" | "saving" | "error";
 
 const TITLE_DEBOUNCE_MS = 400;
 const QUIET_BUTTON =
@@ -95,17 +94,8 @@ export function NoteToolbar({
       {leading}
       <div className="ml-auto flex min-w-0 items-center gap-1">
         {!readOnly && (
-          <p
-            aria-live="polite"
-            className="mr-1 flex min-w-0 items-center gap-2 truncate font-mono text-[11px] tabular-nums text-muted-foreground"
-          >
-            <span className={cn(status === "error" && "text-destructive")}>
-              {status === "saving"
-                ? "Saving…"
-                : status === "error"
-                  ? "Couldn't save"
-                  : "Saved"}
-            </span>
+          <p className="mr-1 flex min-w-0 items-center gap-2 truncate font-mono text-[11px] tabular-nums text-muted-foreground">
+            <SaveStatusIndicator status={status} className="text-[11px]" />
             {words !== undefined && (
               <span className="hidden sm:inline">
                 · {words.toLocaleString()} {words === 1 ? "word" : "words"}
@@ -278,6 +268,7 @@ export function NoteMasthead({
   const save = (value: string) => {
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = null;
+    if (!failed.current) statusRef.current("saving");
     useNotes
       .getState()
       .updateNote(id, { title: value })
@@ -309,7 +300,10 @@ export function NoteMasthead({
     const flush = () => { if (timer.current != null) save(latest.current); };
     const hidden = () => { if (document.visibilityState === "hidden") flush(); };
     // A recovered title commits on mount, before following remote renames.
-    try { if (localStorage.getItem(draftKey) !== null) save(latest.current); } catch { /* Private mode. */ }
+    let recovered = false;
+    try { recovered = localStorage.getItem(draftKey) !== null; } catch { /* Private mode. */ }
+    if (recovered) save(latest.current);
+    else statusRef.current("saved");
     window.addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hidden);
     return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
     // The masthead is keyed by UID; this listener owns that page's draft.

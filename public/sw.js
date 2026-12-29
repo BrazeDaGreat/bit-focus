@@ -46,6 +46,7 @@ const PAGES = [
   "/ai",
   "/settings",
   "/more",
+  "/stats",
 ];
 
 const STATIC_ASSETS = [
@@ -133,32 +134,59 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/** Cache writes must neither delay a response nor fail it when storage fills. */
+async function remember(request, response) {
+  try {
+    const copy = response.clone();
+    const cache = await caches.open(CACHE);
+    await cache.put(request, copy);
+  } catch {
+    // Storage may be unavailable, or the response may not be cacheable.
+  }
+}
+
+async function cachedPage(request, fallbackUrl) {
+  try {
+    const cache = await caches.open(CACHE);
+    return (await cache.match(request, { ignoreSearch: true })) ||
+      (fallbackUrl && await cache.match(fallbackUrl));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Network first; store good responses; fall back to the cache. */
-async function networkFirst(request, fallbackUrl) {
-  const cache = await caches.open(CACHE);
+async function networkFirst(event, fallbackUrl) {
+  const { request } = event;
   try {
     const response = await fetch(request);
+    if (fallbackUrl && response.status >= 500) {
+      return (await cachedPage(request)) || response;
+    }
     if (response.ok && response.type === "basic") {
-      cache.put(request, response.clone());
+      event.waitUntil(remember(request, response));
     }
     return response;
   } catch (error) {
-    const cached =
-      (await cache.match(request, { ignoreSearch: true })) ||
-      (fallbackUrl && (await cache.match(fallbackUrl)));
+    const cached = await cachedPage(request, fallbackUrl);
     if (cached) return cached;
     throw error;
   }
 }
 
 /** Cache first for immutable build assets. */
-async function cacheFirst(request) {
-  const cache = await caches.open(CACHE);
-  // A tab on the other build asks for chunks only that build's cache holds.
-  const cached = (await cache.match(request)) || (await caches.match(request));
-  if (cached) return cached;
+async function cacheFirst(event) {
+  const { request } = event;
+  try {
+    const cache = await caches.open(CACHE);
+    // A tab on the other build asks for chunks only that build's cache holds.
+    const cached = (await cache.match(request)) || (await caches.match(request));
+    if (cached) return cached;
+  } catch {
+    // A cache failure is a miss. The network can still serve the chunk.
+  }
   const response = await fetch(request);
-  if (response.ok) cache.put(request, response.clone());
+  if (response.ok) event.waitUntil(remember(request, response));
   return response;
 }
 
@@ -176,12 +204,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, "/"));
+    event.respondWith(networkFirst(event, "/"));
     return;
   }
 
   if (url.pathname.startsWith("/_next/static/")) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
     return;
   }
 
@@ -190,5 +218,5 @@ self.addEventListener("fetch", (event) => {
   // from the page cache above.
   if (url.searchParams.has("_rsc")) return;
 
-  event.respondWith(networkFirst(request));
+  event.respondWith(networkFirst(event));
 });

@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, type KeyboardEvent } from "react";
 import { addDays, format, isSameDay, isSameMonth, startOfDay } from "date-fns";
-import { dayKey } from "@/lib/timeblocks";
+import { TriangleAlert } from "lucide-react";
+import { dayKey, timeblockOverlapPairs } from "@/lib/timeblocks";
 import { cn, reduceSessions } from "@/lib/utils";
 import {
   durationLabel,
@@ -15,6 +16,7 @@ interface DaySummary {
   seconds: number;
   tags: Map<string, number>;
   planned: number;
+  hasOverlap: boolean;
   due: string[];
 }
 
@@ -43,6 +45,7 @@ export function MonthOverview({
         seconds: 0,
         tags: new Map(),
         planned: 0,
+        hasOverlap: false,
         due: [],
       });
     }
@@ -69,6 +72,15 @@ export function MonthOverview({
       ) {
         const summary = byDay.get(dayKey(day));
         if (summary) summary.planned += 1;
+      }
+    }
+    for (const [first, second] of timeblockOverlapPairs(occurrences)) {
+      const overlapStart = new Date(Math.max(+first.start, +second.start, +range.start));
+      const overlapEnd = Math.min(+first.end, +second.end, +range.end);
+      if (+overlapStart >= overlapEnd) continue;
+      for (let day = startOfDay(overlapStart); +day < overlapEnd; day = addDays(day, 1)) {
+        const summary = byDay.get(dayKey(day));
+        if (summary) summary.hasOverlap = true;
       }
     }
     for (const deadline of deadlines) {
@@ -184,7 +196,7 @@ export function MonthOverview({
             gridTemplateRows: `repeat(${days.length / 7}, minmax(var(--month-row-min), 1fr))`,
           }}
         >
-          {days.map(({ day, seconds, tags, planned, due }, index) => {
+          {days.map(({ day, seconds, tags, planned, hasOverlap, due }, index) => {
             const inMonth = isSameMonth(day, month);
             const isToday = isSameDay(day, today);
             const details = [
@@ -194,6 +206,7 @@ export function MonthOverview({
                   ? []
                   : ["No focus recorded"]),
               ...(planned > 0 ? [`${planned} planned`] : []),
+              ...(hasOverlap ? ["Overlapping planned blocks"] : []),
               ...(due.length > 0 ? [`${due.length} due`] : []),
             ];
             const date = format(day, "EEEE, MMMM d, yyyy");
@@ -218,14 +231,13 @@ export function MonthOverview({
                 }
                 onKeyDown={(event) => moveFocus(event, index)}
               >
-                <span
-                  className={cn(
+                <span className="flex w-full flex-wrap items-center justify-between gap-x-0.5">
+                  <span className={cn(
                     "inline-flex size-6 shrink-0 items-center justify-center rounded-lg font-mono text-xs tabular-nums @min-[600px]:size-7",
                     isToday && "bg-primary/12 font-semibold text-primary",
                     !inMonth && !isToday && "opacity-60",
-                  )}
-                >
-                  {format(day, "d")}
+                  )}>{format(day, "d")}</span>
+                  {hasOverlap && <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />}
                 </span>
                 {seconds > 0 && (
                   <>

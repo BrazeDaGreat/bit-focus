@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Sparkles } from "lucide-react";
 import { VERSION } from "@/app/changelog/version";
+import { useQuietFocus } from "@/hooks/useQuietFocus";
 
 const LAST_SEEN_KEY = "last-seen-version";
 
@@ -55,12 +56,17 @@ function markSeen(): void {
  */
 export default function WhatsNewToast(): null {
   const router = useRouter();
+  const quiet = useQuietFocus();
 
   useEffect(() => {
     const lastSeen = readLastSeen();
     if (lastSeen === VERSION) return;
     if (lastSeen === null) {
       markSeen();
+      return;
+    }
+    if (quiet) {
+      toast.dismiss("whats-new");
       return;
     }
 
@@ -81,7 +87,7 @@ export default function WhatsNewToast(): null {
       });
     }, SHOW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [router]);
+  }, [router, quiet]);
 
   return null;
 }

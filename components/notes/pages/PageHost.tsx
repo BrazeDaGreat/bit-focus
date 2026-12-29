@@ -19,6 +19,8 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type MutableRefObject } from "react";
 import { toast } from "sonner";
 import { useNotes } from "@/hooks/useNotes";
+import type { SaveStatus } from "@/components/SaveStatusIndicator";
+import type { NoteFindRequest } from "../editor/search-highlight";
 import type { Note } from "@/lib/notes";
 import {
   readPageContent, serializePage, PAGE_KIND_META,
@@ -33,10 +35,9 @@ export interface PageHostProps {
   readOnly?: boolean;
   /** Receives a function that saves edits still waiting on autosave. */
   flushRef?: MutableRefObject<(() => Promise<void>) | null>;
-  onStatusChange?: (status: "saved" | "saving" | "error") => void;
+  onStatusChange?: (status: SaveStatus) => void;
+  find?: NoteFindRequest;
 }
-
-type Status = "saved" | "saving" | "error";
 
 const draftKeyFor = (uid?: string) => `bitfocus.notes.bodyDraft.${uid}`;
 
@@ -48,7 +49,7 @@ function clearDraft(key: string, content: string) {
   try { if (localStorage.getItem(key) === content) localStorage.removeItem(key); } catch { /* Private mode. */ }
 }
 
-export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChange }: PageHostProps): JSX.Element {
+export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChange, find }: PageHostProps): JSX.Element {
   const draftKey = draftKeyFor(note.uid);
   const callbacks = useRef({ onStatusChange });
   callbacks.current = { onStatusChange };
@@ -71,10 +72,10 @@ export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChang
   const saved = useRef(note.content || "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef<Promise<void> | null>(null);
-  const status = useRef<Status | null>(null);
+  const status = useRef<SaveStatus | null>(null);
   const locked = readOnly || invalid;
 
-  const reportStatus = useCallback((next: Status) => {
+  const reportStatus = useCallback((next: SaveStatus) => {
     if (status.current === next) return;
     status.current = next; callbacks.current.onStatusChange?.(next);
   }, []);
@@ -126,7 +127,10 @@ export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChang
     if (flushRef) flushRef.current = flush;
     return () => { if (flushRef) flushRef.current = null; };
   }, [flush, flushRef]);
-  useEffect(() => { reportStatus("saved"); if (initial.recovered !== null) void flush(); }, [flush, initial.recovered, reportStatus]);
+  useEffect(() => {
+    if (initial.recovered === null) reportStatus("saved");
+    else void flush();
+  }, [flush, initial.recovered, reportStatus]);
 
   // Another device or a history restore replaced the body.
   useEffect(() => {
@@ -162,6 +166,6 @@ export function PageHost({ note, kind, readOnly = false, flushRef, onStatusChang
     }}
   >
     <Editor note={note} data={data as PageDataByKind[StructuredPageKind]} onChange={onChange as PageEditorProps<StructuredPageKind>["onChange"]}
-      readOnly={locked} flush={flush} revision={revision} />
+      readOnly={locked} flush={flush} revision={revision} find={find} />
   </div>;
 }

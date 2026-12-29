@@ -33,6 +33,7 @@ import {
   type ShareRecord,
 } from "@/lib/note-share";
 import { noteTitle, type Note } from "@/lib/notes";
+import { copyNoteShareLink } from "@/lib/note-share-clipboard";
 import { cn } from "@/lib/utils";
 
 const BUTTON =
@@ -62,11 +63,17 @@ export function NoteShareDialog({
   const [unavailable, setUnavailable] = useState(false);
   const [embedded, setEmbedded] = useState<string | null>(null);
   const [busy, setBusy] = useState<"create" | "update" | "stop" | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState<string>();
+  const [manualUrl, setManualUrl] = useState<string>();
+  const linkInput = useRef<HTMLInputElement>(null);
+  const copyAttempt = useRef(0);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uid = note.uid ?? "";
 
-  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+  useEffect(() => () => {
+    copyAttempt.current++;
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
 
   useEffect(() => {
     if (!authReady) return;
@@ -84,34 +91,50 @@ export function NoteShareDialog({
   }, [authReady, user, uid]);
 
   const url = lookup.state === "shared" ? shortShareUrl(lookup.record.id) : embedded;
+  const copied = !!url && copiedUrl === url;
   const outdated = lookup.state === "shared" && new Date(note.updatedAt).getTime() > new Date(lookup.record.updated).getTime() + 1000;
 
-  const copy = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
+  useEffect(() => {
+    if (!manualUrl || manualUrl !== url) return;
+    linkInput.current?.focus({ preventScroll: true });
+    linkInput.current?.select();
+  }, [manualUrl, url]);
+
+  const copy = async (value: string, scope?: HTMLElement | null) => {
+    const attempt = ++copyAttempt.current;
+    const success = await copyNoteShareLink(value, scope ?? undefined);
+    if (attempt === copyAttempt.current) {
       if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      toast.error("Could not copy the link. Select it and copy it yourself.");
+      setCopiedUrl(success ? value : undefined);
+      setManualUrl(success ? undefined : value);
+      if (success) copyTimer.current = setTimeout(() => setCopiedUrl(undefined), 1800);
+      else if (linkInput.current?.value === value) {
+        linkInput.current.focus({ preventScroll: true });
+        linkInput.current.select();
+      }
     }
+    return success;
   };
 
-  const publish = async (kind: "create" | "update") => {
+  const copyCreatedLink = async (value: string, scope: HTMLElement | null) => {
+    const success = await copy(value, scope);
+    toast.success(success ? "Link created and copied" : "Link created");
+  };
+
+  const publish = async (kind: "create" | "update", scope: HTMLElement | null) => {
     setBusy(kind);
     try {
       if (lookup.state === "embedded") {
         const link = await embeddedShareUrl(await buildSharedNote(note, await getContent(), false));
         setEmbedded(link);
-        await copy(link);
-        toast.success("Link created and copied");
+        await copyCreatedLink(link, scope);
         return;
       }
       const existing = lookup.state === "shared" ? lookup.record.id : undefined;
       const { record, dropped } = await publishShare(uid, await buildSharedNote(note, await getContent(), true), existing);
       setLookup({ state: "shared", record });
-      if (kind === "create") await copy(shortShareUrl(record.id));
-      toast.success(kind === "create" ? "Link created and copied" : "Link updated");
+      if (kind === "create") await copyCreatedLink(shortShareUrl(record.id), scope);
+      else toast.success("Link updated");
       if (dropped) toast(`${dropped} ${dropped === 1 ? "image was" : "images were"} too large to include and ${dropped === 1 ? "was" : "were"} left out.`);
     } catch (error) {
       if (error instanceof SharesUnavailableError) {
@@ -158,17 +181,22 @@ export function NoteShareDialog({
         <div className="space-y-3">
           <div className="flex items-center gap-1 rounded-xl bg-muted/60 p-1">
             <input
+              ref={linkInput}
               readOnly
               value={url}
               aria-label="Share link"
               onFocus={(event) => event.currentTarget.select()}
               className="h-10 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-foreground outline-none"
             />
-            <button type="button" onClick={() => void copy(url)} className={cn(PRIMARY, "shrink-0")}>
+            <button type="button" disabled={!!busy} className={cn(PRIMARY, "shrink-0")}
+              onClick={(event) => void copy(url, event.currentTarget.closest<HTMLElement>('[role="dialog"]'))}>
               {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
               {copied ? "Copied" : "Copy link"}
             </button>
           </div>
+          <p role="status" className={manualUrl === url ? "text-xs text-muted-foreground" : "sr-only"}>
+            {manualUrl === url ? "Copy the link from the selected field." : copied ? "Link copied" : ""}
+          </p>
           {lookup.state === "shared" ? (
             <p className="font-mono text-[11px] text-muted-foreground">
               {outdated ? "You've edited this page since. " : ""}
@@ -187,7 +215,7 @@ export function NoteShareDialog({
             </a>
             {lookup.state === "shared" && (
               <>
-                <button type="button" disabled={!!busy} onClick={() => void publish("update")} className={cn(QUIET, outdated && "bg-primary/12 text-primary hover:bg-primary/20 hover:text-primary")}>
+                <button type="button" disabled={!!busy} onClick={() => void publish("update", null)} className={cn(QUIET, outdated && "bg-primary/12 text-primary hover:bg-primary/20 hover:text-primary")}>
                   <RefreshCw className={cn("size-4", busy === "update" && "motion-safe:animate-spin")} />
                   {busy === "update" ? "Updating…" : "Update link"}
                 </button>
@@ -223,7 +251,8 @@ export function NoteShareDialog({
             )}
           </div>
           <div className="flex justify-end">
-            <button type="button" disabled={!!busy || !uid} onClick={() => void publish("create")} className={PRIMARY}>
+            <button type="button" disabled={!!busy || !uid} className={PRIMARY}
+              onClick={(event) => void publish("create", event.currentTarget.closest<HTMLElement>('[role="dialog"]'))}>
               {busy === "create" ? "Creating…" : "Create link"}
             </button>
           </div>

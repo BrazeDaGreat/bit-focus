@@ -22,8 +22,9 @@ import { useFocusGoal } from "@/hooks/useFocusGoal";
 import { describeRing, type RingState } from "@/lib/timerRing";
 import { cn, formatClock } from "@/lib/utils";
 import { FaPause, FaPlay } from "react-icons/fa";
-import { FaForwardFast, FaPlus, FaArrowUpRightFromSquare } from "react-icons/fa6";
+import { FaForwardFast, FaPlus, FaArrowUpRightFromSquare, FaSquare } from "react-icons/fa6";
 import { BlockTimerLine } from "@/components/now/BlockTimerLine";
+import { TIMER_STATE_ENTER, timerMotionKey } from "@/components/timer-motion";
 
 export default function PipTimer(): JSX.Element {
   const { state, start, pause, reset, extend } = usePomoStatus();
@@ -33,10 +34,10 @@ export default function PipTimer(): JSX.Element {
   const hasElapsed = state.isRunning || state.hasElapsed;
   const isPomodoro = state.mode === "pomodoro";
   const isBreak = isPomodoro && state.phase === "break";
-  const startLabel = state.isRunning ? "Pause" : hasElapsed ? "Resume" : "Start";
+  const startLabel = state.isRunning ? "Pause" : hasElapsed ? "Resume" : isBreak ? "Start break" : "Start";
 
   return (
-    <main className="flex h-screen w-screen select-none items-center gap-4 overflow-hidden bg-background px-4 py-3 text-foreground">
+    <main className="flex h-screen w-screen select-none items-center gap-4 overflow-auto bg-background px-4 py-2 text-foreground">
       <LiveRing />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -56,31 +57,22 @@ export default function PipTimer(): JSX.Element {
 
         <Clock />
 
-        <BlockTimerLine className="mt-1" />
+        <div className="h-4"><BlockTimerLine /></div>
 
         {/* Controls, in the Focus dock's button style */}
-        <div className="mt-3 flex items-center gap-1">
+        <div className="mt-1 grid grid-cols-[5.5rem_2.25rem_1fr] items-center gap-1">
           <PipButton
             primary
             onClick={state.isRunning ? pause : start}
             label={startLabel}
-            className="px-3"
+            className="col-start-1 px-1.5"
           >
             {state.isRunning ? <FaPause className="size-3" /> : <FaPlay className="size-3" />}
-            <span className="text-xs">{startLabel}</span>
+            <span key={startLabel} className={cn("text-xs", TIMER_STATE_ENTER)}>{startLabel}</span>
           </PipButton>
 
-          {(hasElapsed || isBreak) && (
-            <PipButton
-              onClick={reset}
-              label={isBreak ? "Skip the break" : "Reset and save the session"}
-            >
-              <FaForwardFast className="size-3" />
-            </PipButton>
-          )}
-
           {isPomodoro && hasElapsed && (
-            <PipButton onClick={() => extend()} label="Add 5 minutes">
+            <PipButton onClick={() => extend()} label="Add 5 minutes" className="col-start-2 px-1.5">
               <FaPlus className="size-2.5" />
               <span className="font-mono text-[11px]">5</span>
             </PipButton>
@@ -89,10 +81,18 @@ export default function PipTimer(): JSX.Element {
           <PipButton
             onClick={() => window.focus()}
             label="Back to BIT Focus"
-            className="ml-auto"
+            className="col-start-3 justify-self-end"
           >
             <FaArrowUpRightFromSquare className="size-2.5" />
           </PipButton>
+        </div>
+        <div className="mt-1 h-7">
+          {state.endLabel && (
+            <PipButton onClick={reset} label={state.endLabel} className={cn("h-7 w-full text-xs", TIMER_STATE_ENTER)}>
+              {isBreak ? <FaForwardFast className="size-3" /> : <FaSquare className="size-2.5" />}
+              <span key={state.endLabel} className={TIMER_STATE_ENTER}>{state.endLabel}</span>
+            </PipButton>
+          )}
         </div>
       </div>
     </main>
@@ -122,16 +122,11 @@ function PhaseLine(): JSX.Element {
   const { ring, isRunning } = useLiveRing();
   return (
     <span
-      className="flex shrink-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.16em] transition-colors duration-700"
+      className="flex h-4 shrink-0 items-center gap-1.5 whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.16em] motion-safe:transition-colors motion-safe:duration-700"
       style={{ color: ring.color }}
     >
-      {isRunning && (
-        <span
-          className="size-1.5 rounded-full motion-safe:animate-pulse"
-          style={{ backgroundColor: ring.color }}
-        />
-      )}
-      {ring.label}
+      <span aria-hidden="true" className={cn("size-1.5 rounded-full bg-current", isRunning ? "motion-safe:animate-pulse" : "opacity-30")} />
+      <span key={`${ring.label}:${isRunning}`} className={TIMER_STATE_ENTER}>{ring.label}</span>
       {ring.cycle && (
         <span className="font-mono tracking-normal text-muted-foreground">
           {ring.cycle.current}/{ring.cycle.total}
@@ -144,8 +139,11 @@ function PhaseLine(): JSX.Element {
 function Clock(): JSX.Element {
   const { state } = usePomo();
   return (
-    <span className="mt-1 font-mono text-[2.5rem] font-semibold leading-none tracking-tighter tabular-nums">
-      {formatClock(displaySeconds(state))}
+    <span className={cn(
+      "mt-1 font-mono text-[2.5rem] font-semibold leading-none tracking-tighter tabular-nums motion-safe:transition-opacity motion-safe:duration-300",
+      !state.isRunning && state.elapsedSeconds > 0 && "opacity-55",
+    )}>
+      <span key={timerMotionKey(state)} className={TIMER_STATE_ENTER}>{formatClock(displaySeconds(state))}</span>
     </span>
   );
 }
@@ -172,7 +170,7 @@ function MiniRing({
   return (
     <div className="relative aspect-square h-full max-h-[120px] shrink-0 max-[240px]:hidden">
       <div
-        className="absolute inset-3 rounded-full opacity-[0.12] blur-xl transition-colors duration-700"
+        className="absolute inset-3 rounded-full opacity-[0.12] blur-xl motion-safe:transition-colors motion-safe:duration-700"
         style={{ backgroundColor: ring.color }}
         aria-hidden="true"
       />
@@ -188,7 +186,7 @@ function MiniRing({
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="transition-[stroke-dashoffset,stroke] duration-700 ease-out"
+          className="motion-safe:transition-[stroke-dashoffset,stroke] motion-safe:duration-700 motion-safe:ease-out"
         />
       </svg>
 

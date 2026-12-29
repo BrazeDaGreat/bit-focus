@@ -13,6 +13,7 @@ import {
   Check,
   ChevronDown,
   CircleDashed,
+  Tags,
   X,
 } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/popover";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -30,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Project } from "@/hooks/useProjects";
+import type { SavedTag } from "@/hooks/useTag";
 import { cn } from "@/lib/utils";
 import { dateInput } from "@/lib/tasks";
 import { ProjectIcon } from "./ProjectIcon";
@@ -41,10 +44,14 @@ export function ProjectPicker({
   value,
   projects,
   onChange,
+  invalid,
+  describedBy,
 }: {
   value: number | null | undefined;
   projects: Project[];
   onChange: (projectId: number | null) => void;
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const current = projects.find((p) => p.id === value);
   const open = projects.filter((p) => p.status !== "Closed");
@@ -77,7 +84,8 @@ export function ProjectPicker({
   };
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Task project" className={triggerClass}>
+      <DropdownMenuTrigger aria-label="Task project" data-invalid={invalid} aria-describedby={describedBy}
+        className={cn(triggerClass, invalid && "ring-1 ring-destructive/80")}>
         {current ? (
           <ProjectIcon
             name={current.icon}
@@ -112,6 +120,45 @@ export function ProjectPicker({
             {archived.map((p) => item(p.id!, p.title, true))}
           </>
         )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function TaskTagPicker({ label, value, savedTags, onChange, disabled }: {
+  label: string;
+  value: string[];
+  savedTags: SavedTag[];
+  onChange: (tags: string[]) => void;
+  disabled: boolean;
+}) {
+  if (!savedTags.length) return null;
+  const selected = value.filter((tag) => savedTags.some(({ t }) => t === tag));
+  const summary = selected.join(", ") || "Add tags";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`${label}: ${summary}`}
+        title={summary}
+        disabled={disabled}
+        className="flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-background/70 px-2 text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary phone:h-12 phone:px-3 phone:text-sm"
+      >
+        <Tags className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate">{summary}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-64 rounded-xl">
+        {savedTags.map(({ t, c }) => (
+          <DropdownMenuCheckboxItem
+            key={t}
+            checked={selected.includes(t)}
+            onSelect={(event) => event.preventDefault()}
+            onCheckedChange={(checked) => onChange(checked ? [...selected, t] : selected.filter((tag) => tag !== t))}
+            className="phone:min-h-12 phone:text-base"
+          >
+            <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: c }} />
+            <span className="min-w-0 break-words">{t}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

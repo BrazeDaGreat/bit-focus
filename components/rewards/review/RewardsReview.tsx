@@ -10,11 +10,12 @@
  * @since v0.25.0-beta
  */
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import LoadError from "@/components/LoadError";
+import { ReviewRange } from "@/components/dashboard/ReviewRange";
 import { ReviewSkeleton } from "@/components/rewards/RewardsSkeleton";
 import { Gems } from "@/components/rewards/Gem";
 import { useRewards } from "@/hooks/useRewards";
@@ -29,7 +30,7 @@ const EarnedSpentChart = dynamic(() => import("./EarnedSpentChart"), {
   loading: () => <Skeleton className="h-full w-full rounded-xl" />,
 });
 
-const WEEKS = 8;
+
 
 function Panel({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
@@ -73,6 +74,7 @@ function ListRow({ label, detail, amount, dot }: { label: string; detail?: strin
 }
 
 export function RewardsReview() {
+  const [weekCount, setWeekCount] = useState(8);
   const loaded = useRewards((s) => s.loaded);
   const loadError = useRewards((s) => s.loadError);
   const loadRewards = useRewards((s) => s.loadRewards);
@@ -82,23 +84,23 @@ export function RewardsReview() {
   const { summary, weeks, active } = useMemo(() => {
     const now = new Date();
     const first = startOfWeek(now);
-    first.setDate(first.getDate() - 7 * (WEEKS - 1));
-    const weeks: WeekDatum[] = Array.from({ length: WEEKS }, (_, i) => {
+    first.setDate(first.getDate() - 7 * (weekCount - 1));
+    const weeks: WeekDatum[] = Array.from({ length: weekCount }, (_, i) => {
       const start = new Date(first);
       start.setDate(start.getDate() + 7 * i);
-      return { week: format(start, "MMM d"), earned: 0, spent: 0 };
+      return { week: format(start, "yyyy-MM-dd"), earned: 0, spent: 0 };
     });
     let active = false;
     for (const tx of ledger) {
       if (tx.kind !== "earn" && tx.kind !== "redeem") continue;
-      active = true;
       const index = Math.floor((startOfWeek(tx.at).getTime() - first.getTime()) / (7 * 86_400_000) + 0.5);
-      if (index < 0 || index >= WEEKS) continue;
+      if (index < 0 || index >= weekCount) continue;
+      active = true;
       if (tx.kind === "earn") weeks[index].earned += tx.amount;
       else weeks[index].spent -= tx.amount;
     }
     return { summary: summarizeLedger(ledger, now), weeks, active };
-  }, [ledger]);
+  }, [ledger, weekCount]);
 
   if (!loaded) {
     return loadError ? <LoadError what="your gem history" retry={loadRewards} /> : <ReviewSkeleton />;
@@ -106,7 +108,8 @@ export function RewardsReview() {
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
-      <Panel title="Earned vs spent" subtitle={`By week, last ${WEEKS} weeks`}>
+      <Panel title="Earned vs spent" subtitle="By week">
+        <ReviewRange label="Earned vs spent" value={weekCount} onChange={setWeekCount} options={[4, 8, 13, 26].map((value) => ({ value, label: `Last ${value} weeks` }))} />
         {active ? (
           <>
             <div className="grid grid-cols-3 gap-3">
@@ -162,7 +165,7 @@ export function RewardsReview() {
           </>
         ) : (
           <div className="rounded-xl bg-muted/40 p-4">
-            <p className="text-sm font-medium">No gems earned or spent yet</p>
+            <p className="text-sm font-medium">No gems earned or spent in this range</p>
             <p className="mt-1 text-xs text-muted-foreground">
               Finish a focus session to earn gems, then redeem something in the shop to see both here.
             </p>

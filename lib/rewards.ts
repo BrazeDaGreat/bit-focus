@@ -92,7 +92,7 @@ export function legacyMinutesToGems(minutes: number): number {
 }
 
 /** Gems per focused hour for a tag. */
-export function rateFor(tag: string | undefined, settings: RewardSettings): number {
+export function rateFor(tag: string | undefined, settings: Pick<RewardSettings, "rate" | "tagRates">): number {
   const own = tag ? settings.tagRates[tag] : undefined;
   return typeof own === "number" && Number.isFinite(own) && own >= 0 ? own : settings.rate;
 }

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 
-async function seedWorkspace(page: Page, route = "/projects") {
+async function seedWorkspace(page: Page, route = "/projects", tablet = false) {
   await page.goto(route);
   await expect(page.getByRole("button", { name: "Begin setup", exact: true })).toBeVisible({ timeout: 30_000 });
   await page.evaluate(async () => {
@@ -33,11 +33,16 @@ async function seedWorkspace(page: Page, route = "/projects") {
     const note = { type: "document", createdAt: now, updatedAt: now };
     tx.objectStore("notes").put({ ...note, id: 1, uid: "search-note", title: "Research notebook", content: JSON.stringify({ type: "doc", content: [
       { type: "paragraph", content: [{ type: "text", text: "Before launch, verify the cobalt observatory handoff. Keep the checklist with the team." }] },
-      { type: "image", attrs: { src: "PRIVATE_ATTR_NEEDLE" } },
+      { type: "noteImage", attrs: { asset: "PRIVATE_ATTR_NEEDLE" } },
     ] }) });
     tx.objectStore("notes").put({ ...note, id: 2, uid: "search-template", title: "Hidden template", content: "cobalt observatory", isTemplate: true });
     tx.objectStore("notes").put({ ...note, id: 3, uid: "search-trashed", title: "Trashed match", content: "cobalt observatory", deletedAt: now });
     tx.objectStore("notes").put({ ...note, id: 4, uid: "legacy-note", title: "Old field notes", content: "<p>The amber &amp; silver checklist.</p>" });
+    tx.objectStore("notes").put({ ...note, id: 5, uid: "long-note", title: "Reading list", content: JSON.stringify({
+      type: "doc", content: Array.from({ length: 100 }, (_, i) => ({
+        type: "paragraph", content: [{ type: "text", text: `Reading item ${i + 1}` }],
+      })),
+    }) });
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -45,7 +50,9 @@ async function seedWorkspace(page: Page, route = "/projects") {
     db.close();
   });
   await page.reload();
-  await expect(page.getByRole("banner").getByRole("heading", { name: route.startsWith("/settings") ? "Settings" : "Projects", exact: true })).toBeVisible({ timeout: 30_000 });
+  const heading = tablet ? page.getByRole("heading", { name: "All tasks", level: 1 })
+    : page.getByRole("banner").getByRole("heading", { name: route.startsWith("/settings") ? "Settings" : "Projects", exact: true });
+  await expect(heading).toBeVisible({ timeout: 30_000 });
   await expect(route.startsWith("/settings")
     ? page.getByRole("button", { name: "Export complete backup", exact: true })
     : page.getByRole("textbox", { name: "Search tasks", exact: true })).toBeVisible({ timeout: 30_000 });
@@ -70,13 +77,31 @@ test("command palette finds Notes body text, shows snippets, and excludes hidden
   await result.click();
   await expect(page).toHaveURL(/\/notes\?page=search-note$/, { timeout: 30_000 });
   await expect(page.getByRole("textbox", { name: "Page title", exact: true })).toHaveValue("Research notebook");
+  const hit = page.locator("[data-note-find-hit]");
+  await expect(hit).toHaveText("cobalt observatory");
+  await expect(hit).toHaveCount(0);
+});
+
+test("switching between Notes pages restores the previous reading position", async ({ page }) => {
+  await seedWorkspace(page);
+  await page.goto("/notes?page=long-note");
+  const pane = page.getByRole("region", { name: "Reading list", exact: true });
+  await expect(pane.getByText("Reading item 100", { exact: true })).toBeAttached();
+  await pane.evaluate(element => new Promise<void>(resolve => {
+    element.addEventListener("scroll", () => resolve(), { once: true });
+    element.scrollTop = 720;
+  }));
+  await page.getByRole("treeitem", { name: "Research notebook", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Page content" })).toContainText("cobalt observatory");
+  await page.getByRole("treeitem", { name: "Reading list", exact: true }).click();
+  await expect.poll(() => pane.evaluate(element => element.scrollTop)).toBe(720);
 });
 
 // Filters are not on phones, so a small tablet is the narrowest they have to fit.
 for (const tablet of [false, true]) {
   test(`task filters combine and reveal matching subtasks on ${tablet ? "tablet" : "desktop"}`, async ({ page }, testInfo) => {
     if (tablet) await page.setViewportSize({ width: 768, height: 1024 });
-    await seedWorkspace(page);
+    await seedWorkspace(page, "/projects", tablet);
     const search = page.getByRole("textbox", { name: "Search tasks", exact: true });
     await expect(search).toBeVisible({ timeout: 30_000 });
     await search.fill("cobalt");

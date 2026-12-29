@@ -1,14 +1,20 @@
 import { create } from "zustand";
-import { addDays, startOfDay } from "date-fns";
 import db from "@/lib/db";
 import type { TimeBlock, TimeblockTemplate, TimeblockTemplateBlock } from "@/lib/db";
 import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
-import { expandTimeblocks, templateBlockTimes, type TimeblockOccurrence } from "@/lib/timeblocks";
+import { previewDayShift, templateBlockTimes, type DayShiftPreview, type TimeblockOccurrence } from "@/lib/timeblocks";
 
 export type { TimeBlock, TimeblockTemplate, TimeblockTemplateBlock, TimeblockOccurrence };
 
 /** Which occurrences of a repeating block an edit or delete applies to. */
 export type SeriesScope = "this" | "all";
+export type UndoTimeblockChange = () => Promise<void>;
+
+export class TimeblockUndoConflict extends Error {}
+
+type DayShiftResult =
+  | { status: "changed"; preview: DayShiftPreview }
+  | { status: "applied"; undo: UndoTimeblockChange };
 
 /** Fields of a block that can be set when creating it. */
 export type TimeblockExtras = Partial<Omit<TimeBlock, "id" | "uid" | "tag" | "startTime" | "endTime" | "title">>;
@@ -31,11 +37,11 @@ interface TimeblocksState {
    * "this" detaches the occurrence from its series; "all" edits the series
    * (a time change moves every occurrence by the same amount).
    */
-  editOccurrence: (occ: TimeblockOccurrence, updates: Partial<TimeBlock>, scope: SeriesScope) => Promise<void>;
+  editOccurrence: (occ: TimeblockOccurrence, updates: Partial<TimeBlock>, scope: SeriesScope) => Promise<UndoTimeblockChange | null>;
   /** Delete one occurrence, or its whole series with every detached edit. */
-  removeOccurrence: (occ: TimeblockOccurrence, scope: SeriesScope) => Promise<void>;
-  /** Push today's current and upcoming blocks later by `minutes` (earlier when negative). */
-  shiftRestOfDay: (minutes: number, now?: Date) => Promise<number>;
+  removeOccurrence: (occ: TimeblockOccurrence, scope: SeriesScope) => Promise<UndoTimeblockChange | null>;
+  /** Apply the reviewed shifts, or return a new preview if the plan changed. */
+  applyDayShift: (preview: DayShiftPreview) => Promise<DayShiftResult>;
   saveTemplate: (name: string, blocks: TimeblockTemplateBlock[]) => Promise<void>;
   renameTemplate: (id: number, name: string) => Promise<void>;
   removeTemplate: (id: number) => Promise<void>;
@@ -55,9 +61,83 @@ function detachedCopy(occ: TimeblockOccurrence): TimeBlock {
   return { ...fields, uid: mintUid(), startTime: occ.start, endTime: occ.end, seriesUid: occ.block.uid };
 }
 
-const isSeries = (occ: TimeblockOccurrence) => !!occ.block.recurrence;
+interface BlockChange {
+  before?: TimeBlock;
+  after?: TimeBlock;
+}
 
-export const useTimeblocks = create<TimeblocksState>((set, get) => {
+function changedFields(before: TimeBlock, after: TimeBlock) {
+  const fields = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof TimeBlock)[]);
+  return [...fields].filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+}
+
+async function readOccurrenceRow(occ: TimeblockOccurrence) {
+  const row = await db.timeblocks.get(occ.block.id!);
+  if (!row || row.uid !== occ.block.uid) throw new Error("This block is no longer available.");
+  return row;
+}
+
+function readSeries(row: TimeBlock) {
+  const uid = row.recurrence ? row.uid : row.seriesUid;
+  return uid
+    ? db.timeblocks.filter((block) => block.uid === uid || block.seriesUid === uid).toArray()
+    : Promise.resolve([row]);
+}
+
+function skipOccurrence(block: TimeBlock, day: string): TimeBlock {
+  return { ...block, exceptions: [...new Set([...(block.exceptions ?? []), day])] };
+}
+
+/** Apply and capture changes inside the transaction that read the original rows. */
+async function writeBlockChanges(changes: BlockChange[]) {
+  const written: BlockChange[] = [];
+  for (const { before, after } of changes) {
+    if (!after) await db.timeblocks.delete(before!.id!);
+    else if (!before) {
+      const id = await db.timeblocks.add(after);
+      written.push({ after: { ...after, id } });
+      continue;
+    } else {
+      if (!changedFields(before, after).length) continue;
+      await db.timeblocks.put(after);
+    }
+    written.push({ before, after });
+  }
+  return written;
+}
+
+/** Revert only fields touched by this write. Abort the entire undo on a conflict. */
+async function undoBlockChanges(changes: BlockChange[]) {
+  await db.transaction("rw", db.timeblocks, async () => {
+    for (const { before, after } of changes) {
+      const id = (before ?? after)!.id!;
+      const current = await db.timeblocks.get(id);
+      if (!after && before) {
+        if (current || (before.uid && await db.timeblocks.where("uid").equals(before.uid).first())) {
+          throw new TimeblockUndoConflict();
+        }
+        await db.timeblocks.add(before);
+      } else if (!current || current.uid !== after?.uid) {
+        throw new TimeblockUndoConflict();
+      } else if (!before) {
+        if (changedFields(after!, current).length) throw new TimeblockUndoConflict();
+        await db.timeblocks.delete(id);
+      } else {
+        const fields = changedFields(before, after!);
+        const laterEdits = changedFields(after!, current);
+        if (fields.some((key) => laterEdits.includes(key))) throw new TimeblockUndoConflict();
+        const restored = { ...current };
+        for (const key of fields) {
+          if (Object.hasOwn(before, key)) Object.assign(restored, { [key]: before[key] });
+          else delete restored[key];
+        }
+        await db.timeblocks.put(restored);
+      }
+    }
+  });
+}
+
+export const useTimeblocks = create<TimeblocksState>((set) => {
   const loader = createStoreLoader(
     ["timeblocks", "timeblock_templates"],
     () => Promise.all([db.timeblocks.toArray(), db.timeblockTemplates.toArray()]),
@@ -74,6 +154,13 @@ export const useTimeblocks = create<TimeblocksState>((set, get) => {
   );
   /** Re-read both tables after a multi-row change, so the store matches the database. */
   const reload = loader.load;
+
+  function undoFor(changes: BlockChange[]): UndoTimeblockChange {
+    return async () => {
+      await undoBlockChanges(changes);
+      await reload();
+    };
+  }
 
   return {
     timeblocks: [],
@@ -110,90 +197,75 @@ export const useTimeblocks = create<TimeblocksState>((set, get) => {
     },
 
     editOccurrence: async (occ, updates, scope) => {
-      const block = occ.block;
-      // Repeat fields belong to the series block only; detached rows stay single.
-      const { startTime: _s, endTime: _e, recurrence: _r, exceptions: _x, seriesUid: _u, ...details } = updates;
-      void _s; void _e; void _r; void _x; void _u;
-      const seriesUid = isSeries(occ) ? block.uid : block.seriesUid;
-      // Tag, title, task, and mode changes reach every occurrence, edited ones included.
-      const editSeriesDetails = async () => {
-        if (!seriesUid || !Object.keys(details).length) return;
-        await db.timeblocks.filter((b) => b.uid === seriesUid || b.seriesUid === seriesUid).modify(details);
-      };
-      if (!isSeries(occ)) {
-        if (scope === "all" && block.seriesUid) {
-          // A detached occurrence keeps its own time; its details go to the whole series.
-          await db.timeblocks.update(block.id!, { ...details, ...(_s && { startTime: _s }), ...(_e && { endTime: _e }) });
-          await editSeriesDetails();
-          await reload();
-          return;
+      const changes = await db.transaction("rw", db.timeblocks, async () => {
+        const row = await readOccurrenceRow(occ);
+        const { startTime, endTime, recurrence, ...details } = updates;
+        if (scope === "this" && row.recurrence) {
+          if (row.exceptions?.includes(occ.day)) throw new Error("This occurrence was already changed.");
+          return writeBlockChanges([
+            { before: row, after: skipOccurrence(row, occ.day) },
+            { after: { ...detachedCopy({ ...occ, block: row }), ...details, startTime: startTime ?? occ.start, endTime: endTime ?? occ.end } },
+          ]);
         }
-        await get().editTimeblock(block.id!, updates);
-        return;
-      }
-      if (scope === "this") {
-        await db.transaction("rw", db.timeblocks, async () => {
-          await db.timeblocks.update(block.id!, { exceptions: [...new Set([...(block.exceptions ?? []), occ.day])] });
-          await db.timeblocks.add({ ...detachedCopy(occ), ...updates });
-        });
-        await reload();
-        return;
-      }
-      // Whole series: move the first occurrence by the same offset and length.
-      const changes: Partial<TimeBlock> = { ...updates };
-      if (updates.startTime || updates.endTime) {
-        const newStart = updates.startTime ?? occ.start;
-        const newEnd = updates.endTime ?? occ.end;
-        const first = new Date(new Date(block.startTime).getTime() + (newStart.getTime() - occ.start.getTime()));
-        changes.startTime = first;
-        changes.endTime = new Date(first.getTime() + (newEnd.getTime() - newStart.getTime()));
-      }
-      await db.transaction("rw", db.timeblocks, async () => {
-        await db.timeblocks.update(block.id!, changes);
-        await editSeriesDetails();
+        if (scope === "this" || !occ.recurring) {
+          return writeBlockChanges([{ before: row, after: { ...row, ...updates } }]);
+        }
+
+        const series = await readSeries(row);
+        const source = series.find((block) => block.recurrence);
+        const start = startTime ?? occ.start;
+        const end = endTime ?? occ.end;
+        const delta = +start - +occ.start;
+        const duration = +end - +start;
+        const timeChanged = delta !== 0 || +end !== +occ.end;
+        return writeBlockChanges(series.map((before) => {
+          const after = { ...before, ...details };
+          if (timeChanged && (source || before.id === row.id)) {
+            after.startTime = new Date(+new Date(before.startTime) + delta);
+            after.endTime = new Date(+after.startTime + duration);
+          }
+          if (before === source && Object.hasOwn(updates, "recurrence")) after.recurrence = recurrence;
+          return { before, after };
+        }));
       });
+      if (!changes.length) return null;
       await reload();
+      return undoFor(changes);
     },
 
     removeOccurrence: async (occ, scope) => {
-      const block = occ.block;
-      const seriesUid = isSeries(occ) ? block.uid : block.seriesUid;
-      if (scope === "all" && seriesUid) {
-        await db.transaction("rw", db.timeblocks, async () => {
-          const rows = await db.timeblocks.filter((b) => b.uid === seriesUid || b.seriesUid === seriesUid).toArray();
-          await db.timeblocks.bulkDelete(rows.map((b) => b.id!));
-        });
-        await reload();
-        return;
-      }
-      if (isSeries(occ)) {
-        await get().editTimeblock(block.id!, { exceptions: [...new Set([...(block.exceptions ?? []), occ.day])] });
-        return;
-      }
-      await get().removeTimeblock(block.id!);
+      const changes = await db.transaction("rw", db.timeblocks, async () => {
+        const row = await readOccurrenceRow(occ);
+        if (scope === "all") {
+          const series = await readSeries(row);
+          return writeBlockChanges(series.map((before) => ({ before })));
+        }
+        return writeBlockChanges([{ before: row, after: row.recurrence ? skipOccurrence(row, occ.day) : undefined }]);
+      });
+      if (!changes.length) return null;
+      await reload();
+      return undoFor(changes);
     },
 
-    shiftRestOfDay: async (minutes, now = new Date()) => {
-      const delta = minutes * 60_000;
-      const today = expandTimeblocks(get().timeblocks, startOfDay(now), addDays(startOfDay(now), 1))
-        .filter((o) => o.end.getTime() > now.getTime() && o.start.getTime() >= startOfDay(now).getTime());
-      if (!today.length) return 0;
-      await db.transaction("rw", db.timeblocks, async () => {
-        for (const occ of today) {
-          const startTime = new Date(occ.start.getTime() + delta);
-          const endTime = new Date(occ.end.getTime() + delta);
-          if (!isSeries(occ)) {
-            await db.timeblocks.update(occ.block.id!, { startTime, endTime });
-            continue;
-          }
-          // Shifting a repeating block only moves today's occurrence.
-          const series = await db.timeblocks.get(occ.block.id!);
-          await db.timeblocks.update(occ.block.id!, { exceptions: [...new Set([...(series?.exceptions ?? []), occ.day])] });
-          await db.timeblocks.add({ ...detachedCopy(occ), startTime, endTime });
+    applyDayShift: async (preview) => {
+      const result = await db.transaction("rw", db.timeblocks, async () => {
+        const latest = previewDayShift(await db.timeblocks.toArray(), preview.minutes, preview.now);
+        if (JSON.stringify(latest) !== JSON.stringify(preview)) {
+          return { status: "changed", preview: latest } as const;
         }
+        const changes: BlockChange[] = [];
+        for (const { before, after } of latest.changes) {
+          const row = before.block;
+          const times = { startTime: after.start, endTime: after.end };
+          if (row.recurrence) {
+            changes.push({ before: row, after: skipOccurrence(row, before.day) });
+            changes.push({ after: { ...detachedCopy(before), ...times } });
+          } else changes.push({ before: row, after: { ...row, ...times } });
+        }
+        return { status: "applied", undo: undoFor(await writeBlockChanges(changes)) } as const;
       });
       await reload();
-      return today.length;
+      return result;
     },
 
     saveTemplate: async (name, blocks) => {

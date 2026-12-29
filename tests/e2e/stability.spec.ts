@@ -1,24 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-
-/** A returning user with one project, and optionally a timer that was running when the page closed. */
-async function seedProfile(page: Page, preferences?: Record<string, boolean>) {
-  await page.goto("/projects");
-  await expect(page.getByRole("button", { name: "Begin setup", exact: true })).toBeVisible();
-  await page.evaluate(async (prefs) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("BitFocusDB");
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const tx = db.transaction(["configuration", "projects"], "readwrite");
-    tx.objectStore("configuration").put({ name: "Steady tester", dob: null, webhook: "", currency: "USD" });
-    tx.objectStore("projects").put({ uid: "steady-project", title: "Steady project", status: "Active", notes: "",
-      version: "", quickLinks: [], createdAt: new Date(), updatedAt: new Date() });
-    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
-    db.close();
-    if (prefs) localStorage.setItem("app-preferences", JSON.stringify({ state: prefs, version: 0 }));
-  }, preferences);
-}
+import { seedProfile } from "./seed-profile";
 
 /** Put a standard timer on the clock that stopped ticking when the page closed ten minutes ago. */
 async function closeWhileRunning(page: Page) {
@@ -70,6 +51,40 @@ test("opening the command palette never swaps the Projects page for its skeleton
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // The same DOM node: the workspace was never swapped for its skeleton.
   expect(await page.evaluate(() => (window as typeof window & { workspace: Element }).workspace.isConnected)).toBe(true);
+});
+
+test("invalid timer fields cannot restart a broken countdown or hide valid settings", async ({ page }) => {
+  await seedProfile(page, { resumeTimerOnReload: true });
+  await page.evaluate(() => {
+    localStorage.setItem("timerMode", "pomodoro");
+    localStorage.setItem("pomodoroSettings", JSON.stringify({ focusDuration: "Infinity", breakDuration: 7 }));
+    localStorage.setItem("pomoStartTime", "Infinity");
+    localStorage.setItem("pomoRunning", "1");
+    localStorage.setItem("pomoTime", "-120");
+    localStorage.setItem("pomoExtension", "300invalid");
+    localStorage.setItem("pomoSegments", '[{"start":-1,"end":1e500}]');
+  });
+  await page.goto("/focus");
+  await expect(page.getByRole("timer", { name: "Focus timer", exact: true })).toContainText("25:00");
+  await expect(page.getByRole("button", { name: "Start timer", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => [
+    localStorage.getItem("pomoRunning"), localStorage.getItem("pomoSegments"),
+    JSON.parse(localStorage.getItem("pomodoroSettings")!).breakDuration,
+  ])).toEqual(["0", "[]", 7]);
+});
+
+test("release notices wait for a paused focus session to end", async ({ page }) => {
+  await seedProfile(page);
+  await page.goto("/focus");
+  await closeWhileRunning(page);
+  await page.evaluate(() => localStorage.setItem("last-seen-version", "0.26.3-beta"));
+  await page.reload();
+  await expect(page.getByText("Timer paused when the page closed")).toBeVisible();
+  const notice = page.getByText(/^Updated to /);
+  await page.waitForTimeout(1600);
+  await expect(notice).toHaveCount(0);
+  await page.getByRole("button", { name: "End & save", exact: true }).first().click();
+  await expect(notice).toBeVisible();
 });
 
 test("Pause and ask offers to resume without counting the time away", async ({ page }) => {

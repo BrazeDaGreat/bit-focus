@@ -39,6 +39,7 @@ async function seed() {
   localStorage.setItem("bitfocus.notes.taskBodyDraft.task-a", "unsaved task body");
   localStorage.setItem("bitfocus.notes.expanded", "[1]");
   localStorage.setItem("pomoPendingCompletions", "local pending sessions");
+  localStorage.setItem("bitfocus.sync.pendingFocus.c1", "local session");
 }
 
 beforeEach(async () => { await db.open(); await seed(); });
@@ -277,6 +278,7 @@ test("restore preserves device drafts and never activates draft or auth values f
   backup.localStorage = { preferences: "restored preference", [PB_AUTH_STORAGE_KEY]: "foreign-token",
     "bitfocus.notes.draft.note-a": "foreign draft", "bitfocus.notes.draft.new": "foreign new draft",
     "bitfocus.notes.taskBodyDraft.task-a": "foreign task draft",
+    "bitfocus.sync.pendingFocus.c1": "foreign session", "bitfocus.sync.pendingFocus.c2": "another foreign session",
     "bitfocus.sync.clock": "foreign-clock", "bitfocus.lastAutoBackup": "999", "pomoPendingCompletions": "foreign pending sessions" };
   localStorage.setItem("bitfocus.lastAutoBackup", "123");
   await SaveManager.importJSON(backup);
@@ -289,6 +291,8 @@ test("restore preserves device drafts and never activates draft or auth values f
   assert.equal(localStorage.getItem("bitfocus.sync.clock"), null);
   assert.equal(localStorage.getItem("bitfocus.lastAutoBackup"), "123");
   assert.equal(localStorage.getItem("pomoPendingCompletions"), "local pending sessions");
+  assert.equal(localStorage.getItem("bitfocus.sync.pendingFocus.c1"), "local session");
+  assert.equal(localStorage.getItem("bitfocus.sync.pendingFocus.c2"), null);
   assert.equal(await db.noteAssets.count(), 1);
   assert.equal(await db.taskAttachments.count(), 1);
 });

@@ -86,12 +86,18 @@ export function NoteImageView({ node, selected, updateAttributes, editor }: Node
   </NodeViewWrapper>;
 }
 
-export function ToggleView({ node, updateAttributes, editor }: NodeViewProps) {
+export function ToggleView({ node, updateAttributes, editor, decorations }: NodeViewProps) {
   const [readOnlyOpen, setReadOnlyOpen] = useState<boolean | null>(null);
-  const open = editor.isEditable ? !!node.attrs.open : readOnlyOpen ?? !!node.attrs.open;
+  const [dismissed, setDismissed] = useState<unknown>(null);
+  const reveal = decorations.find((decoration) => decoration.spec.searchReveal)?.spec.searchReveal;
+  const open = (!!reveal && reveal !== dismissed) || (editor.isEditable ? !!node.attrs.open : readOnlyOpen ?? !!node.attrs.open);
   return <NodeViewWrapper data-type="toggle" data-open={String(open)} className="note-toggle">
     <button type="button" contentEditable={false} className="note-toggle-chevron" aria-label={open ? "Collapse block" : "Expand block"}
-      aria-expanded={open} onClick={() => { if (editor.isEditable) updateAttributes({ open: !open }); else setReadOnlyOpen(!open); }}>
+      aria-expanded={open} onClick={() => {
+        if (reveal) setDismissed(reveal);
+        if (editor.isEditable) updateAttributes({ open: !open });
+        else setReadOnlyOpen(!open);
+      }}>
       <ChevronRight className={cn("size-4", open && "rotate-90")} /></button>
     <NodeViewContent />
   </NodeViewWrapper>;

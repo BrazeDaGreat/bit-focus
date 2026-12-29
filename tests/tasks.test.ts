@@ -2,6 +2,8 @@ import "fake-indexeddb/auto";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import Dexie from "dexie";
+import { toast } from "sonner";
+import { deleteTask, setTaskDone, useTaskUndoNotice } from "../components/tasks/task-actions";
 import db from "../lib/db";
 import SaveManager from "../lib/SaveManager";
 import { migrateTasks } from "../lib/task-migration";
@@ -940,6 +942,109 @@ test("bulk completion, undated tasks, ended repeats and trash each follow their 
   assert.equal(next(b)!.dueDay, "2026-10-13");
   assert.equal(next(ended), undefined);
   assert.equal(next(trash), undefined);
+});
+
+test("completion Undo reopens a task and lets a withdrawn next occurrence be created again", async () => {
+  await db.open();
+  const store = useTasks.getState();
+  const id = await store.addTask("Daily review", { recurrence: { freq: "daily" } });
+  const uid = (await db.tasks.get(id))!.uid;
+  const [first, second] = await Promise.all([
+    store.changeTaskStatus(id, uid, "complete"),
+    store.changeTaskStatus(id, uid, "complete"),
+  ]);
+  const undo = first ?? second;
+  assert.ok(undo?.next);
+  assert.ok(!first || !second);
+  assert.equal(await db.tasks.count(), 2);
+
+  assert.equal(await store.undoTaskStatus(undo), true);
+  assert.equal(await store.undoTaskStatus(undo), false);
+  assert.equal((await db.tasks.get(id))!.completedAt, null);
+  assert.equal((await db.tasks.get(id))!.recurrenceNextUid, undefined);
+  assert.equal(await db.tasks.get(undo.next.id!), undefined);
+  assert.deepEqual(useTasks.getState().tasks.map((row) => row.id), [id]);
+
+  const again = await store.changeTaskStatus(id, uid, "complete");
+  assert.equal(again?.next?.uid, undo.next.uid);
+  assert.equal(await db.tasks.count(), 2);
+});
+
+test("completion Undo preserves a next occurrence with edits, focus history, or an existing synced identity", async () => {
+  await db.open();
+  const store = useTasks.getState();
+  const ids: number[] = [];
+  for (const kind of ["edited", "tracked", "synced"] as const) {
+    const id = await store.addTask(kind, { recurrence: { freq: "daily" } });
+    const task = (await db.tasks.get(id))!;
+    if (kind === "synced") await db.tasks.add(taskSuccessor(task)!);
+    const undo = await store.changeTaskStatus(id, task.uid, "complete");
+    assert.ok(undo);
+    if (kind === "edited") {
+      await store.updateTask(undo.next!.id!, { title: "Edited occurrence" });
+    } else if (kind === "tracked") {
+      await db.focus.add({ taskUid: undo.next!.uid, tag: "Work", startTime: at, endTime: new Date(at.getTime() + 60_000) });
+    } else {
+      assert.equal(undo.next, undefined);
+    }
+    const nextUid = (await db.tasks.get(id))!.recurrenceNextUid!;
+    assert.equal(await store.undoTaskStatus(undo), true);
+    const reopened = (await db.tasks.get(id))!;
+    assert.equal(reopened.completedAt, null);
+    assert.equal(reopened.recurrenceNextUid, nextUid);
+    const next = await db.tasks.where("uid").equals(nextUid).first();
+    assert.ok(next);
+    assert.equal(next.title, kind === "edited" ? "Edited occurrence" : kind);
+    ids.push(id);
+  }
+  assert.equal(await db.tasks.count(), ids.length * 2);
+});
+
+test("delete Undo restores a repeating task and its co-trashed child without reverting completion", async () => {
+  await db.open();
+  const store = useTasks.getState();
+  const id = await store.addTask("Repeating parent", { recurrence: { freq: "daily" } });
+  const uid = (await db.tasks.get(id))!.uid;
+  const child = await store.addTask("Child", { parentId: id });
+  const completed = await store.changeTaskStatus(id, uid, "complete");
+  assert.ok(completed?.next);
+  const deleted = await store.changeTaskStatus(id, uid, "delete");
+  assert.ok(deleted);
+  assert.deepEqual((await db.tasks.get(child))!.deletedAt, deleted.at);
+  assert.equal(await store.undoTaskStatus(completed), false);
+  assert.equal(await store.undoTaskStatus(deleted), true);
+  assert.equal(await store.undoTaskStatus(deleted), false);
+  assert.equal((await db.tasks.get(child))!.deletedAt, null);
+  assert.deepEqual((await db.tasks.get(id))!.completedAt, completed.at);
+  assert.ok(await db.tasks.get(completed.next.id!));
+});
+
+test("shared task actions publish an actionable completion and deletion notice", async (t) => {
+  await db.open();
+  const dismiss = t.mock.method(toast, "dismiss", (id?: string | number) => id ?? 0);
+  const store = useTasks.getState();
+  const id = await store.addTask("Daily review", { recurrence: { freq: "daily" } });
+  const task = (await db.tasks.get(id))!;
+  await setTaskDone(task);
+  const completed = useTaskUndoNotice.getState();
+  assert.ok(completed);
+  assert.equal(completed.title, "Task done");
+  assert.match(completed.description, /Daily review · Next occurrence added for/);
+  await completed.undo();
+  assert.equal(useTaskUndoNotice.getState(), null);
+  assert.equal(await db.tasks.count(), 1);
+
+  let closed = false;
+  await deleteTask(task, () => { closed = true; });
+  const deleted = useTaskUndoNotice.getState();
+  assert.ok(deleted);
+  assert.equal(deleted.title, "Task deleted");
+  assert.equal(deleted.description, "Daily review");
+  assert.ok(closed);
+  await deleted.undo();
+  assert.equal(useTaskUndoNotice.getState(), null);
+  assert.equal((await db.tasks.get(id))!.deletedAt, null);
+  assert.deepEqual(dismiss.mock.calls.map(({ arguments: args }) => args[0]), [completed.id, deleted.id]);
 });
 
 test("a synced successor is reused, and failed successor writes roll back completion and store state", async () => {

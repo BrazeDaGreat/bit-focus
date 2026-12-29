@@ -77,7 +77,8 @@ export function expandTimeblocks(
     }
     const skip = new Set(block.exceptions ?? []);
     const lastDay = startOfDay(rangeEnd);
-    for (let day = addDays(startOfDay(rangeStart), -1); day <= lastDay; day = addDays(day, 1)) {
+    const firstDay = startOfDay(new Date(from - (+end - +start)));
+    for (let day = firstDay; day <= lastDay; day = addDays(day, 1)) {
       const key = dayKey(day);
       if (skip.has(key) || !repeatsOn(block.recurrence, start, day)) continue;
       const times = occurrenceTimes(block, day);
@@ -86,6 +87,69 @@ export function expandTimeblocks(
     }
   }
   return out.sort((a, b) => a.start.getTime() - b.start.getTime());
+}
+
+export function overlappingTimeblocks(
+  blocks: TimeBlock[],
+  start: Date,
+  end: Date,
+  exceptKey?: string,
+) {
+  if (!(end > start)) return [];
+  return expandTimeblocks(blocks, start, end).filter((item) => item.key !== exceptKey);
+}
+
+/** Pairs of overlapping occurrences, with back-to-back blocks treated as separate. */
+export function timeblockOverlapPairs(occurrences: TimeblockOccurrence[]) {
+  const sorted = [...occurrences].sort((a, b) => +a.start - +b.start);
+  const pairs: [TimeblockOccurrence, TimeblockOccurrence][] = [];
+  for (const [index, first] of sorted.entries()) {
+    for (let next = index + 1; next < sorted.length; next++) {
+      const second = sorted[next];
+      if (second.start >= first.end) break;
+      if (second.end > second.start) pairs.push([first, second]);
+    }
+  }
+  return pairs;
+}
+
+export function remainingDayBlocks(blocks: TimeBlock[], now: Date) {
+  const day = startOfDay(now);
+  return expandTimeblocks(blocks, day, addDays(day, 1))
+    .filter((item) => item.end > now && item.start >= day);
+}
+
+/** The intervals and collisions the user will see before shifting today's plan. */
+export function previewDayShift(blocks: TimeBlock[], minutes: number, now: Date) {
+  // The store and the database can return rows in different orders.
+  const ordered = [...blocks].sort((a, b) => blockKey(a).localeCompare(blockKey(b)));
+  const affected = remainingDayBlocks(ordered, now);
+  const delta = minutes * MINUTE;
+  const moved = affected.map((item) => {
+    const start = new Date(+item.start + delta);
+    const end = new Date(+item.end + delta);
+    return { ...item, start, end, day: dayKey(start) };
+  });
+  const keys = new Set(affected.map((item) => item.key));
+  const unchanged = moved.length ? expandTimeblocks(
+    ordered,
+    moved[0].start,
+    new Date(Math.max(...moved.map((item) => +item.end))),
+  ).filter((item) => !keys.has(item.key)) : [];
+  const conflicts = timeblockOverlapPairs([...moved, ...unchanged])
+    .filter(([first, second]) => keys.has(first.key) || keys.has(second.key));
+  return { minutes, now, changes: affected.map((before, index) => ({ before, after: moved[index] })), conflicts };
+}
+
+export type DayShiftPreview = ReturnType<typeof previewDayShift>;
+
+/** Calendar details for previews, with dates when the interval crosses midnight. */
+export function formatBlockInterval(start: Date, end: Date) {
+  const startClock = start.getSeconds() ? "h:mm:ss a" : "h:mm a";
+  const endClock = end.getSeconds() ? "h:mm:ss a" : "h:mm a";
+  return dayKey(start) === dayKey(end)
+    ? `${format(start, startClock)}–${format(end, endClock)}`
+    : `${format(start, `EEE, MMM d · ${startClock}`)}–${format(end, `EEE, MMM d · ${endClock}`)}`;
 }
 
 /** What is planned around `now` today: the running block, the next one, and when free time ends. */

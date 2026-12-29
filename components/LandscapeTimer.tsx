@@ -5,7 +5,7 @@
  * and its phase label. Nothing else is lit, so on AMOLED screens the rest of
  * the panel stays off.
  *
- * Double-tap anywhere to bring up the controls: play/pause, reset or skip,
+ * Double-tap anywhere to bring up the controls: play/pause, end or skip,
  * +5 min, and the display settings (brightness, ink colour, clock size, and
  * the phase label). Every lit pixel, controls included, goes through one
  * brightness setting, so the whole screen dims together and can be taken
@@ -35,6 +35,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { TIMER_STATE_ENTER, timerMotionKey } from "@/components/timer-motion";
 import { displaySeconds, usePomo, usePomoStatus } from "@/hooks/PomoContext";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
 import { describeRing } from "@/lib/timerRing";
@@ -45,7 +46,7 @@ import {
   FaPause,
   FaPlay,
   FaPlus,
-  FaRotateLeft,
+  FaSquare,
   FaXmark,
 } from "react-icons/fa6";
 
@@ -252,6 +253,7 @@ export default function LandscapeTimer({
 
   const hasElapsed = state.isRunning || state.hasElapsed;
   const isBreak = state.mode === "pomodoro" && state.phase === "break";
+  const startLabel = state.isRunning ? "Pause" : hasElapsed ? "Resume" : isBreak ? "Start break" : "Start";
   const ink = inkFor(prefs.level);
   const update = (patch: Partial<Prefs>) => setPrefs((current) => ({ ...current, ...patch }));
   const touch = () => setActivity((n) => n + 1);
@@ -331,21 +333,21 @@ export default function LandscapeTimer({
             style={{ opacity: Math.max(ink, PANEL_MIN_INK) }}
           >
             {/* Session controls */}
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,8.5rem)_minmax(0,5.5rem)_minmax(3.5rem,1fr)] items-center gap-2">
               <OledButton
                 ref={firstControlRef}
                 onClick={state.isRunning ? pause : start}
-                label={state.isRunning ? "Pause" : hasElapsed ? "Resume" : "Start"}
+                label={startLabel}
                 icon={state.isRunning ? <FaPause /> : <FaPlay />}
-                className="min-w-28"
+                className="col-start-1"
                 strong
               />
-              {(hasElapsed || isBreak) && (
+              {state.endLabel && (
                 <OledButton
                   onClick={reset}
-                  label={isBreak ? "Skip" : "Reset"}
-                  title={isBreak ? "Skip the break" : "Reset the timer"}
-                  icon={isBreak ? <FaForwardFast /> : <FaRotateLeft />}
+                  label={state.endLabel}
+                  icon={isBreak ? <FaForwardFast /> : <FaSquare />}
+                  className="col-start-2"
                 />
               )}
               {state.mode === "pomodoro" && hasElapsed && (
@@ -354,6 +356,7 @@ export default function LandscapeTimer({
                   label="5 min"
                   title={`Add 5 minutes to this ${isBreak ? "break" : "focus block"}`}
                   icon={<FaPlus />}
+                  className="col-start-3"
                 />
               )}
               <OledButton
@@ -361,7 +364,7 @@ export default function LandscapeTimer({
                 label="Exit"
                 title="Close landscape timer"
                 icon={<FaXmark />}
-                className="ml-auto"
+                className="col-start-4 justify-self-end"
               />
             </div>
 
@@ -466,7 +469,7 @@ function ClockFace({
 
   return (
     <div
-      className="flex size-full flex-col items-center justify-center transition-transform duration-[2000ms] ease-in-out motion-reduce:transition-none"
+      className="flex size-full flex-col items-center justify-center motion-safe:transition-[transform,color] motion-safe:duration-[2000ms] motion-safe:ease-in-out"
       style={{
         transform: `translate(${drift.x}px, ${drift.y}px)`,
         opacity: ink,
@@ -475,13 +478,11 @@ function ClockFace({
     >
       {prefs.showLabel && (
         <span
-          className="flex items-center gap-2 text-[max(11px,2.6cqh)] font-medium uppercase tracking-[0.24em] transition-opacity duration-700"
+          className="flex items-center gap-2 text-[max(11px,2.6cqh)] font-medium uppercase tracking-[0.24em] motion-safe:transition-opacity motion-safe:duration-700"
           style={{ opacity: state.isRunning ? 0.75 : 0.45 }}
         >
-          {state.isRunning && (
-            <span className="size-[0.55em] rounded-full bg-current motion-safe:animate-pulse" />
-          )}
-          {label}
+          <span aria-hidden="true" className={cn("size-[0.55em] rounded-full bg-current", state.isRunning ? "motion-safe:animate-pulse" : "opacity-30")} />
+          <span key={label} className={TIMER_STATE_ENTER}>{label}</span>
         </span>
       )}
 
@@ -489,13 +490,13 @@ function ClockFace({
         role="timer"
         aria-live="off"
         className={cn(
-          "font-mono font-semibold leading-none tracking-tighter tabular-nums transition-opacity duration-500",
+          "font-mono font-semibold leading-none tracking-tighter tabular-nums motion-safe:transition-opacity motion-safe:duration-500",
           prefs.showLabel && "mt-[1.5cqh]",
           !state.isRunning && "opacity-40"
         )}
         style={{ fontSize: SIZES[prefs.size].font[clock.length > 5 ? 0 : 1] }}
       >
-        {clock}
+        <span key={timerMotionKey(state)} className={TIMER_STATE_ENTER}>{clock}</span>
       </span>
     </div>
   );
@@ -546,14 +547,14 @@ function OledButton({
       onClick={onClick}
       title={title ?? label}
       className={cn(
-        "flex h-11 items-center justify-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors active:bg-white/10 [&>svg]:size-3.5",
+        "flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-full border px-2 text-center text-sm leading-tight font-medium transition-colors active:bg-white/10 [&>svg]:size-3.5 [&>svg]:shrink-0",
         strong ? "border-white/70 text-white" : "border-white/25 text-white/80",
         focusRing,
         className
       )}
     >
       {icon}
-      {label}
+      <span key={label} className={TIMER_STATE_ENTER}>{label}</span>
     </button>
   );
 }

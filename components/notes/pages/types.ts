@@ -25,6 +25,7 @@
 
 import type { Note } from "@/lib/notes";
 import type { PageDataByKind, StructuredPageKind } from "@/lib/note-pages/registry";
+import type { NoteFindRequest } from "../editor/search-highlight";
 
 export type PageDataUpdate<D> = D | ((current: D) => D);
 
@@ -40,6 +41,8 @@ export interface PageEditorProps<K extends StructuredPageKind> {
   flush: () => Promise<void>;
   /** Increments when the body is replaced from outside (sync, history restore). */
   revision: number;
+  /** A jump requested by Notes search. */
+  find?: NoteFindRequest;
 }
 
 /**

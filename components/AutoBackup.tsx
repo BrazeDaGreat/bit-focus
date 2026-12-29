@@ -13,7 +13,8 @@
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useQuietFocus } from "@/hooks/useQuietFocus";
 import { toast } from "sonner";
 import { FaFloppyDisk } from "react-icons/fa6";
 import { usePreferences } from "@/hooks/usePreferences";
@@ -23,6 +24,17 @@ const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 export default function AutoBackup(): null {
   const autoBackup = usePreferences((s) => s.autoBackup);
+  const quiet = useQuietFocus();
+  const [downloaded, setDownloaded] = useState(false);
+
+  useEffect(() => {
+    if (quiet || !downloaded) return;
+    const timer = setTimeout(() => {
+      toast("Automatic backup downloaded.", { icon: <FaFloppyDisk /> });
+      setDownloaded(false);
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [quiet, downloaded]);
 
   useEffect(() => {
     if (!autoBackup) return;
@@ -30,11 +42,7 @@ export default function AutoBackup(): null {
     const check = () => {
       runAutoBackupIfDue()
         .then((ran) => {
-          if (ran) {
-            toast("Backup downloaded. The next one is due in 24 hours.", {
-              icon: <FaFloppyDisk />,
-            });
-          }
+          if (ran) setDownloaded(true);
         })
         .catch((error) => {
           console.error("Automatic backup failed:", error);

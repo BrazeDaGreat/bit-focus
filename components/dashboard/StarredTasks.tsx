@@ -16,18 +16,20 @@ import { Play, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
-import { saveFailed } from "@/lib/save-error";
 import { usePomoStatus } from "@/hooks/PomoContext";
 import { isTaskOverdue, starredTasks, taskDeadline, type Task } from "@/lib/tasks";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { TaskRowActions } from "@/components/tasks/TaskRowActions";
+import { TaskCompletionCheck } from "@/components/tasks/TaskCompletionCheck";
+import { setTaskDone, taskCompletionStyle, useCompletingTasks } from "@/components/tasks/task-actions";
+import completionStyles from "@/components/tasks/task-completion.module.css";
 
 /** Rows shown before the "+n more" toggle. */
 const VISIBLE = 5;
 
 export default function StarredTasks({ className }: { className?: string }): JSX.Element | null {
   const tasks = useTasks((s) => s.tasks);
-  const updateTask = useTasks((s) => s.updateTask);
+  const completingTasks = useCompletingTasks();
   const projects = useProjects((s) => s.projects);
   const { startTask, state } = usePomoStatus();
   const router = useRouter();
@@ -43,11 +45,6 @@ export default function StarredTasks({ className }: { className?: string }): JSX
     title: task.title,
     tag: task.primaryTag || task.tags[0] || "Focus",
   });
-  const complete = (task: Task, completedAt = new Date()) =>
-    void updateTask(task.id!, { completedAt }).catch((error) =>
-      saveFailed("the task", error, () => complete(task, completedAt)),
-    );
-
   return (
     <section aria-label="Starred tasks" className={className}>
       <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -59,23 +56,28 @@ export default function StarredTasks({ className }: { className?: string }): JSX
           const project = projects.find((p) => p.id === task.projectId);
           const deadline = taskDeadline(task);
           const active = state.isRunning && state.task?.uid === task.uid;
+          const completing = task.id != null && completingTasks.has(task.id);
           return (
-            <li key={task.id}>
+            <li key={task.id} className={cn(completionStyles.collapse, completing && completionStyles.collapsing)} style={taskCompletionStyle}>
               <TaskRowActions task={task} brief openLabel="Open in Projects"
-                onOpen={() => open(task)} onComplete={() => complete(task)} onFocus={() => focus(task)}>
+                onOpen={() => open(task)} onFocus={() => focus(task)}>
                 <div className={cn(
                   "group flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-muted/50",
                   active && "bg-primary/12",
                 )}>
                   <button
                     type="button"
-                    onClick={() => complete(task)}
+                    aria-disabled={completing}
+                    aria-pressed={completing}
+                    onClick={() => void setTaskDone(task)}
                     aria-label={`Complete ${task.title}`}
                     className={cn(
-                      "grid size-4 shrink-0 place-items-center rounded-md border-2 focus-visible:outline-2 focus-visible:outline-primary",
-                      task.priority === 3 ? "border-destructive" : task.priority === 2 ? "border-primary/60" : "border-muted-foreground/40",
+                      "grid size-4 shrink-0 place-items-center rounded-md border-2 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors motion-safe:duration-150",
+                      completing ? "border-primary bg-primary text-primary-foreground" : task.priority === 3 ? "border-destructive" : task.priority === 2 ? "border-primary/60" : "border-muted-foreground/40",
                     )}
-                  />
+                  >
+                    <TaskCompletionCheck checked={completing} className="size-3" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => focus(task)}
@@ -83,7 +85,7 @@ export default function StarredTasks({ className }: { className?: string }): JSX
                     aria-pressed={active}
                     className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-primary"
                   >
-                    <span className={cn("min-w-0 flex-1 truncate text-sm", active && "text-primary")}>{task.title}</span>
+                    <span className={cn("min-w-0 flex-1 truncate text-sm", active && "text-primary", completing && "line-through")}>{task.title}</span>
                     {project && (
                       <span className="hidden min-w-0 max-w-[40%] items-center gap-1.5 text-[11px] text-muted-foreground min-[420px]:inline-flex">
                         <ProjectIcon name={project.icon} className="size-3.5 shrink-0" />

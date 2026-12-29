@@ -26,13 +26,27 @@ function resolveDay(value: unknown, today: string) {
   return day;
 }
 
-// The model can supply project names, never local ids or other store fields.
-export function draftBatchFor(today: string) {
+// The model can supply project and tag names, never local ids or other store fields.
+export function draftBatchFor(today: string, availableTags: readonly string[] = []) {
+  const savedTags = new Set(availableTags);
+  const tagsByKey = new Map<string, string | null>();
+  for (const tag of savedTags) {
+    const key = nameKey(tag);
+    tagsByKey.set(key, tagsByKey.has(key) ? null : tag);
+  }
   const draft = z.object({
     project: z.string().trim().max(300).nullish().transform((value) => value?.replace(/:\s*$/, "").trim() ?? ""),
     estimateMinutes: z.number().int().nonnegative().safe().nullish().transform((value) => value ?? 0),
     title: z.string().trim().min(1).max(300).transform((value) => value.replace(/\s+/g, " ")),
     notes: z.string().trim().max(6000).nullish().transform((value) => value ?? ""),
+    tags: z.array(z.string()).nullish().transform((value) => {
+      const tags = new Set<string>();
+      for (const name of value ?? []) {
+        const tag = savedTags.has(name) ? name : tagsByKey.get(nameKey(name));
+        if (tag) tags.add(tag);
+      }
+      return [...tags];
+    }),
     day: z.preprocess((value) => resolveDay(value, today), localDay.or(z.literal("")).nullish()).transform((value) => value || ""),
     time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).nullish().transform((value) => value || ""),
   }).refine((task) => !task.time || !!task.day);
@@ -53,9 +67,11 @@ export interface DraftGroup {
   tasks: ReviewTask[];
 }
 
-export function projectKey(name: string) {
+function nameKey(name: string) {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
+
+export const projectKey = nameKey;
 
 export function groupDrafts(tasks: TaskDraft[], projects: Project[], fallback: number | null) {
   const groups = new Map<string, DraftGroup>();

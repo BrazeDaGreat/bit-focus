@@ -74,10 +74,14 @@ export function EmptyThreadSkeleton(): JSX.Element {
 
 export function ThreadSkeleton(): JSX.Element {
   return (
-    <div className={`mx-auto w-full max-w-3xl flex-1 space-y-6 p-6 ${PULSE}`}>
-      <Skeleton className="ml-auto h-16 w-2/3 rounded-2xl" />
-      <Skeleton className="h-28 w-full rounded-2xl" />
-      <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
+    <div className={`flex min-h-0 flex-1 flex-col ${PULSE}`}>
+      <div className="flex justify-end px-4 pt-2"><Skeleton className="h-9 w-28 rounded-lg" /></div>
+      <div className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-4 py-6">
+        <Skeleton className="ml-auto h-16 w-2/3 rounded-2xl" />
+        <Skeleton className="h-28 w-full rounded-2xl" />
+        <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
+      </div>
+      <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2"><Skeleton className="mx-auto h-28 w-full max-w-3xl rounded-2xl" /></div>
     </div>
   );
 }

@@ -33,6 +33,7 @@ import { todayDay, type PageColor } from "@/lib/note-pages/registry";
 import { cn } from "@/lib/utils";
 import { NoteSelect } from "../../editor/NoteSelect";
 import { PageRichText } from "../PageRichText";
+import type { NoteFindRequest } from "../../editor/search-highlight";
 import type { PageDataUpdate } from "../types";
 import { columnTitle } from "./KanbanColumnView";
 import { findCard, updateCard, type CardPatch } from "./ops";
@@ -48,6 +49,7 @@ export interface CardPanelProps {
   noteUid?: string;
   readOnly: boolean;
   revision: number;
+  find?: NoteFindRequest;
   onChange: (next: PageDataUpdate<KanbanData>) => void;
   onClose: () => void;
   onNavigate: (cardId: string) => void;
@@ -65,7 +67,7 @@ export function CardPanel(props: CardPanelProps): JSX.Element | null {
 }
 
 function PanelBody({
-  data, card, noteUid, readOnly, revision, onChange, onClose, onNavigate, onMove, onDuplicate, onDelete,
+  data, card, noteUid, readOnly, revision, find, onChange, onClose, onNavigate, onMove, onDuplicate, onDelete,
 }: CardPanelProps & { card: KanbanCard }) {
   const panel = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -189,6 +191,7 @@ function PanelBody({
             noteUid={noteUid}
             readOnly={readOnly}
             label="Card notes"
+            find={find}
             placeholder="Write it out. Type / for blocks, [[ to link a page."
             editorClassName="min-h-[40vh]"
           />

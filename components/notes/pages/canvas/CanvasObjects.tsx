@@ -9,6 +9,7 @@ import type { RichDoc } from "@/lib/note-pages/shared";
 import { isTrashed, noteHref, noteIcon, noteTitle, type Note } from "@/lib/notes";
 import { cn } from "@/lib/utils";
 import { PageRichText } from "../PageRichText";
+import type { NoteFindRequest } from "../../editor/search-highlight";
 import { ARROW_STEP, CANVAS_COLORS, SIDES, connectionGeometry, type Point } from "./geometry";
 
 export interface CanvasPort { cardId: string; side: CanvasSide }
@@ -85,6 +86,7 @@ interface CanvasCardProps {
   selected: boolean;
   readOnly: boolean;
   editing: boolean;
+  find?: NoteFindRequest;
   noteUid?: string;
   showPorts: boolean;
   activePort?: CanvasSide;
@@ -101,7 +103,7 @@ interface CanvasCardProps {
 }
 
 export const CanvasCard = memo(function CanvasCard({
-  node, label, preview, target, selected, readOnly, editing, noteUid, showPorts, activePort, flush,
+  node, label, preview, target, selected, readOnly, editing, find, noteUid, showPorts, activePort, flush,
   onSelect, onReveal, onOpen, onDragStart, onNudge, onTextChange, onEndEdit, onPortStart, onPortActivate,
 }: CanvasCardProps) {
   const { name, Icon } = nodeKinds[node.type];
@@ -172,7 +174,7 @@ export const CanvasCard = memo(function CanvasCard({
       {!readOnly && <GripHorizontal className="size-4 shrink-0 opacity-65" />}
     </button>
     {textCard && editing && <PageRichText value={node.body} noteUid={noteUid} readOnly={readOnly}
-      autoFocus={!readOnly} label="Text card content" placeholder="Write an idea…"
+      autoFocus={!readOnly && !find} label="Text card content" placeholder="Write an idea…" find={find}
       className="min-h-0 flex-1 rounded-b-[inherit] [&>div:has(>.tiptap)]:h-full"
       editorClassName="h-full overflow-y-auto overscroll-contain px-3 py-2 text-sm"
       onEscape={endEdit} onChange={(body) => onTextChange(node.id, body)} />}

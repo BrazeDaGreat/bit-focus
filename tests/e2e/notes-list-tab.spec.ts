@@ -41,12 +41,19 @@ test("Tab indents bullet items and never leaves the editor for the outline", asy
   await expect(page.getByRole("navigation", { name: "Page outline" })).toBeAttached();
 
   // The first item has nothing to nest under: Tab is swallowed, focus stays put.
-  await editor.getByText("Top item", { exact: true }).click();
+  // Click on the text and wait for Chromium to place the caret before typing.
+  async function placeCaret(text: string) {
+    const item = editor.getByText(text, { exact: true });
+    await item.click({ position: { x: 6, y: 8 } });
+    await expect(editor).toBeFocused();
+    await expect.poll(() => item.evaluate(el => el.contains(getSelection()?.anchorNode ?? null))).toBe(true);
+  }
+  await placeCaret("Top item");
   await page.keyboard.press("Tab");
   await expect(editor).toBeFocused();
   await expect(editor.locator("ul ul")).toHaveCount(0);
 
-  await editor.getByText("Second item", { exact: true }).click();
+  await placeCaret("Second item");
   await page.keyboard.press("Tab");
   await expect(editor).toBeFocused();
   await expect(editor.locator("ul ul li")).toHaveText("Second item");

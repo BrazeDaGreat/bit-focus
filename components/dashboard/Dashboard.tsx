@@ -16,6 +16,7 @@
  * panels with no lead element.
  */
 
+import { significantTagChanges } from "@/lib/statistics";
 import { FocusSession, useFocus } from "@/hooks/useFocus";
 import {
   cn,
@@ -52,7 +53,6 @@ import { type JSX, type ReactNode, useState, useEffect, useMemo } from "react";
 import { useProjects } from "@/hooks/useProjects";
 import { useTimeblocks } from "@/hooks/useTimeblocks";
 import LoadError from "@/components/LoadError";
-import { saveFailed } from "@/lib/save-error";
 import { useTasks } from "@/hooks/useTasks";
 import { TaskRow } from "@/components/tasks/TaskRow";
 import { TaskWeeklyReview } from "@/components/tasks/TaskWeeklyReview";
@@ -69,6 +69,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ReviewRange as RangeSelect } from "./ReviewRange";
 import type { TrendDatum } from "./TrendChart";
 import NowCard from "./NowCard";
 import StarredTasks from "./StarredTasks";
@@ -583,6 +584,7 @@ function WeekReviewPanel(): JSX.Element {
       total: 0,
     }));
     const tagTotals = new Map<string, number>();
+    const previousTagTotals = new Map<string, number>();
     let weekCount = 0;
     let weekSeconds = 0;
     let prevCount = 0;
@@ -606,6 +608,8 @@ function WeekReviewPanel(): JSX.Element {
       } else {
         prevCount += 1;
         prevSeconds += seconds;
+        const key = session.tag?.trim() || "Untagged";
+        previousTagTotals.set(key, (previousTagTotals.get(key) ?? 0) + seconds);
       }
     }
 
@@ -634,6 +638,7 @@ function WeekReviewPanel(): JSX.Element {
           .sort((a, b) => b[1] - a[1])
           .map(([tag, seconds]) => ({ tag, seconds, color: colorFor(tag) })),
       })),
+      changes: significantTagChanges(tagTotals, previousTagTotals),
       legend: topTags.map((tag) => ({ tag, color: colorFor(tag) })),
       avg,
       avgChange: prevAvg > 0 && avg > 0 ? percentChange(avg, prevAvg) : null,
@@ -675,6 +680,12 @@ function WeekReviewPanel(): JSX.Element {
             />
           </div>
 
+          {(review.changes.improvement || review.changes.decline) && (
+            <div className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Largest tag changes compared with the prior 7 days">
+              {review.changes.improvement && <p className="rounded-lg bg-muted/40 p-3"><span className="text-muted-foreground">Largest increase · </span><span className="font-medium">{review.changes.improvement.tag}</span> · +{humanDuration(review.changes.improvement.delta)}</p>}
+              {review.changes.decline && <p className="rounded-lg bg-muted/40 p-3"><span className="text-muted-foreground">Largest decrease · </span><span className="font-medium">{review.changes.decline.tag}</span> · −{humanDuration(-review.changes.decline.delta)}</p>}
+            </div>
+          )}
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Focus by day, stacked by tag */}
             <div className="flex min-w-0 flex-col">
@@ -844,7 +855,6 @@ function DueBody({ children }: { children: ReactNode }): JSX.Element {
 function DuePanel(): JSX.Element {
   const tasks = useTasks((s) => s.tasks);
   const loading = useTasks((s) => s.loading);
-  const updateTask = useTasks((s) => s.updateTask);
   const projects = useProjects((s) => s.projects);
   const focusSessions = useFocus((s) => s.focusSessions);
   const { startTask, state } = usePomoStatus();
@@ -857,12 +867,8 @@ function DuePanel(): JSX.Element {
     { name: "Today", tasks: due.filter((t) => !isTaskOverdue(t, now) && matchesTask(t, { date: "today" }, now)) },
     { name: "Next 7 days", tasks: due.filter((t) => !isTaskOverdue(t, now) && !matchesTask(t, { date: "today" }, now)).sort((a,b) => taskDeadline(a)!.getTime() - taskDeadline(b)!.getTime()) },
   ];
-  const complete = (id: number, completedAt = new Date()) =>
-    void updateTask(id, { completedAt }).catch((error) =>
-      saveFailed("the task", error, () => complete(id, completedAt)),
-    );
   return <Panel title="Due" subtitle={due.length ? `${due.length} tasks need attention` : NBSP} action={<button onClick={() => router.push("/projects")} className="text-xs text-muted-foreground hover:text-foreground">All tasks <FaArrowRightLong className="ml-1 inline size-2.5" /></button>}>
-    <DueBody>{loading ? <Skeleton className="h-28 w-full rounded-xl" /> : <><StarredTasks className="mb-3 border-b pb-3" />{due.length === 0 ? <div className="rounded-xl bg-muted/40 p-4"><p className="text-sm font-medium">Nothing due this week</p><p className="mt-1 text-xs text-muted-foreground">Add a task with a deadline in Projects.</p></div> : <div className="space-y-3">{groups.filter((g) => g.tasks.length).map((g) => <div key={g.name}><p className="mb-1 text-xs font-medium text-muted-foreground">{g.name}</p>{g.tasks.map((task) => <TaskRow key={task.id} task={task} project={projects.find((p) => p.id === task.projectId)?.title} actualMinutes={taskMinutes(task, focusSessions)} active={state.isRunning && state.task?.uid === task.uid} onSelect={() => router.push(`/projects?task=${encodeURIComponent(task.uid!)}`)} onComplete={() => complete(task.id!)} onFocus={() => startTask({ uid: task.uid!, projectUid: projects.find((p) => p.id === task.projectId)?.uid, title: task.title, tag: task.primaryTag || task.tags[0] || "Focus" })} />)}</div>)}</div>}</>}</DueBody>
+    <DueBody>{loading ? <Skeleton className="h-28 w-full rounded-xl" /> : <><StarredTasks className="mb-3 border-b pb-3" />{due.length === 0 ? <div className="rounded-xl bg-muted/40 p-4"><p className="text-sm font-medium">Nothing due this week</p><p className="mt-1 text-xs text-muted-foreground">Add a task with a deadline in Projects.</p></div> : <div className="space-y-3">{groups.filter((g) => g.tasks.length).map((g) => <div key={g.name}><p className="mb-1 text-xs font-medium text-muted-foreground">{g.name}</p>{g.tasks.map((task) => <TaskRow key={task.id} task={task} project={projects.find((p) => p.id === task.projectId)?.title} actualMinutes={taskMinutes(task, focusSessions)} active={state.isRunning && state.task?.uid === task.uid} onSelect={() => router.push(`/projects?task=${encodeURIComponent(task.uid!)}`)} onFocus={() => startTask({ uid: task.uid!, projectUid: projects.find((p) => p.id === task.projectId)?.uid, title: task.title, tag: task.primaryTag || task.tags[0] || "Focus" })} />)}</div>)}</div>}</>}</DueBody>
   </Panel>;
 }
 
@@ -882,21 +888,7 @@ function ReviewRange({ label, days, onChange }: {
   days: number;
   onChange: (days: number) => void;
 }) {
-  return (
-    <Select value={String(days)} onValueChange={(value) => onChange(Number(value))}>
-      <SelectTrigger size="sm" aria-label={`${label} range, ${rangeLabel(days)}`}
-        className="-ml-2 gap-1 rounded-lg border-0 px-2 text-xs shadow-none hover:bg-muted/60 hover:text-foreground">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="start" className="rounded-xl shadow-xs">
-        {REVIEW_DAYS.map((count) => (
-          <SelectItem key={count} value={String(count)} className="min-h-9 rounded-lg">
-            {rangeLabel(count)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+  return <RangeSelect label={label} value={days} onChange={onChange} options={REVIEW_DAYS.map((value) => ({ value, label: rangeLabel(value) }))} />;
 }
 
 function TrendPanel(): JSX.Element {
@@ -920,7 +912,7 @@ function TrendPanel(): JSX.Element {
       const day = addDays(start, index);
       const seconds = totals.get(startOfDay(day).getTime()) ?? 0;
       return {
-        date: format(day, "MMM d"),
+        date: format(day, "yyyy-MM-dd"),
         tick: format(day, days === 7 ? "EEE" : "M/d"),
         seconds,
         duration: humanDuration(seconds),
@@ -957,7 +949,7 @@ function TrendPanel(): JSX.Element {
                 <span className="text-base font-semibold tracking-tight text-foreground sm:text-xl">
                   {active ? best.duration : "—"}
                 </span>
-                {active > 0 && <span>{best.date}</span>}
+                {active > 0 && <span>{format(new Date(`${best.date}T00:00:00`), "MMM d, yyyy")}</span>}
               </dd>
             </div>
             <div>

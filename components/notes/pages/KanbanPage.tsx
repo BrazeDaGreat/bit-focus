@@ -42,13 +42,14 @@ import {
   COLORS, COLOR_LABEL, ColorDot, PointMenu, isTypingTarget, pointBelow, storedColor, useFinePointer, type MenuPoint,
 } from "./kanban/shared";
 import type { PageEditorProps } from "./types";
+import { usePageBodyFind } from "./usePageBodyFind";
 
 const LIMITS = [3, 5, 8, 12];
 const SUB_CONTENT = "min-w-44 rounded-xl shadow-xs";
 
 type FocusTarget = { kind: "card" | "column"; id: string };
 
-export default function KanbanPage({ note, data, onChange, readOnly, flush, revision }: PageEditorProps<"kanban">): JSX.Element {
+export default function KanbanPage({ note, data, onChange, readOnly, flush, revision, find }: PageEditorProps<"kanban">): JSX.Element {
   const hintId = useId();
   const root = useRef<HTMLDivElement>(null);
   const captureInput = useRef<HTMLInputElement>(null);
@@ -67,6 +68,12 @@ export default function KanbanPage({ note, data, onChange, readOnly, flush, revi
   const pendingFocus = useRef<FocusTarget | null>(null);
   const menuReturn = useRef(true);
   const lastMenuTarget = useRef<MenuTarget | null>(null);
+  const searchCards = find ? data.columns.flatMap((column) => column.cardIds.map((id) => data.cards[id]).filter(Boolean)) : [];
+  const result = usePageBodyFind(find, searchCards, (card) => {
+    if (openCardId && openCardId !== card.id) void flush();
+    setActiveCardId(card.id);
+    setOpenCardId(card.id);
+  });
 
   // The body was replaced from outside: drop drafts that describe the old one.
   useEffect(() => {
@@ -555,6 +562,7 @@ export default function KanbanPage({ note, data, onChange, readOnly, flush, revi
       noteUid={note.uid}
       readOnly={readOnly}
       revision={revision}
+      find={result?.id === openCardId ? result.find : undefined}
       onChange={onChange}
       onClose={closePanel}
       onNavigate={(id) => { void flush(); setActiveCardId(id); setOpenCardId(id); }}

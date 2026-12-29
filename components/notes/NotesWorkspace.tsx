@@ -51,13 +51,15 @@ import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { cn } from "@/lib/utils";
 import { noteContentJSON } from "@/lib/note-share";
 import LoadError from "@/components/LoadError";
+import type { SaveStatus } from "@/components/SaveStatusIndicator";
 import { NoteSearchResults, NoteTree } from "./NoteTree";
 import {
   NoteMasthead,
   NoteSubpages,
   NoteToolbar,
-  type SaveStatus,
 } from "./NoteMasthead";
+import { useNoteScroll } from "./useNoteScroll";
+import type { NoteFindRequest } from "./editor/search-highlight";
 import { NoteMoveDialog } from "./NoteMoveDialog";
 import { NoteTrash, TrashedBanner, restorePage, trashedRoots } from "./NoteTrash";
 import { NoteEditorSkeleton, NotesSkeleton } from "./NotesSkeleton";
@@ -131,6 +133,7 @@ export function NotesWorkspace() {
   const disabled = useConfig((state) => state.featureToggles.notes === false);
   const params = useSearchParams();
   const pageUid = params.get("page");
+  const findParam = params.get("find");
   const trashView = params.get("view") === "trash";
   const wantsNew = params.get("new") === "1";
   // `?new=1&kind=kanban` creates a page of that kind.
@@ -148,16 +151,19 @@ export function NotesWorkspace() {
   // Uid of the open page whose share dialog is showing.
   const [sharingUid, setSharingUid] = useState<string | null>(null);
   const [historyUid, setHistoryUid] = useState<string | null>(null);
-  // Per-page status, keyed by uid so a newly opened page starts clean.
-  const [editorState, setEditorState] = useState<{
-    uid?: string;
-    status: SaveStatus;
+  const [saveStates, setSaveStates] = useState(() => new Map<string, {
+    body?: SaveStatus;
+    title?: SaveStatus;
     words?: number;
-  }>({ status: "saved" });
-  const [titleStatus, setTitleStatus] = useState<{
-    uid?: string;
-    status: SaveStatus;
-  }>({ status: "saved" });
+  }>());
+  const [findRequest, setFindRequest] = useState<NoteFindRequest & { uid: string }>();
+  const find = !trashView && findRequest?.uid === pageUid ? findRequest : undefined;
+  const paneKey = trashView ? "trash" : pageUid ? `page:${pageUid}` : "empty";
+  const { paneRef, contentRef, rememberScroll, stopRestoring } = useNoteScroll(paneKey, loaded && !disabled);
+
+  function updateSaveState(uid: string | undefined, changes: { body?: SaveStatus; title?: SaveStatus; words?: number }) {
+    if (uid) setSaveStates((current) => new Map(current).set(uid, { ...current.get(uid), ...changes }));
+  }
   const editorRef = useRef<Editor | null>(null);
   const flushRef = useRef<(() => Promise<void>) | null>(null);
   const flushNote = useCallback(() => flushRef.current?.() ?? Promise.resolve(), []);
@@ -182,9 +188,22 @@ export function NotesWorkspace() {
     if (loaded && !disabled) void useNotes.getState().seedTemplates().catch(() => toast.error("Could not create starter templates"));
   }, [loaded, disabled]);
 
-  const open = (target: Note) => {
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (pageUid && !trashView && findParam?.trim() && url.searchParams.get("find") === findParam) {
+      setFindRequest({ uid: pageUid, query: findParam.trim(), onJump: stopRestoring });
+      // Consume the jump so selecting this result again can issue a new request.
+      url.searchParams.delete("find");
+      navigateNotes(url.pathname + url.search + url.hash, true);
+    } else {
+      setFindRequest((current) => !trashView && current?.uid === pageUid ? current : undefined);
+    }
+  }, [pageUid, trashView, findParam, stopRestoring]);
+
+  const open = (target: Note, findQuery?: string) => {
     setFocusTitleUid(null);
-    navigateNotes(noteHref(target));
+    if (!findQuery) setFindRequest(undefined);
+    navigateNotes(noteHref(target) + (target.uid && findQuery ? `&find=${encodeURIComponent(findQuery)}` : ""));
   };
   const openCreated = (target: Note) => {
     setFocusTitleUid(target.uid ?? null);
@@ -345,11 +364,7 @@ export function NotesWorkspace() {
     );
 
   const showPage = !!pageUid || trashView;
-  const editorStatus =
-    editorState.uid === note?.uid ? editorState.status : "saved";
-  const words = editorState.uid === note?.uid ? editorState.words : undefined;
-  const titleSave =
-    titleStatus.uid === note?.uid ? titleStatus.status : "saved";
+  const { body: editorStatus, title: titleSave, words } = note?.uid ? saveStates.get(note.uid) ?? {} : {};
   const status: SaveStatus =
     editorStatus === "error" || titleSave === "error"
       ? "error"
@@ -421,20 +436,9 @@ export function NotesWorkspace() {
           readOnly={trashed}
           editorRef={editorRef}
           flushRef={flushRef}
-          onStatusChange={(next) =>
-            setEditorState((current) => ({
-              uid: note.uid,
-              status: next,
-              words: current.uid === note.uid ? current.words : undefined,
-            }))
-          }
-          onStats={({ words: count }) =>
-            setEditorState((current) => ({
-              uid: note.uid,
-              status: current.uid === note.uid ? current.status : "saved",
-              words: count,
-            }))
-          }
+          find={find}
+          onStatusChange={(next) => updateSaveState(note.uid, { body: next })}
+          onStats={({ words: count }) => updateSaveState(note.uid, { words: count })}
         />
       ) : kind ? (
         <PageHost
@@ -443,7 +447,8 @@ export function NotesWorkspace() {
           kind={kind}
           readOnly={trashed}
           flushRef={flushRef}
-          onStatusChange={(next) => setEditorState({ uid: note.uid, status: next })}
+          find={find}
+          onStatusChange={(next) => updateSaveState(note.uid, { body: next, words: undefined })}
         />
       ) : (
         <div className="rounded-xl bg-muted/40 p-5">
@@ -489,9 +494,7 @@ export function NotesWorkspace() {
             editorRef={editorRef}
             autoFocusTitle={focusTitleUid === note.uid}
             onOpen={open}
-            onTitleStatus={(next) =>
-              setTitleStatus({ uid: note.uid, status: next })
-            }
+            onTitleStatus={(next) => updateSaveState(note.uid, { title: next })}
           />
           {layout === "document" && <div className="min-h-[40vh] pb-8">{body}</div>}
         </div>
@@ -672,13 +675,23 @@ export function NotesWorkspace() {
         </div>
       </aside>
       <section
+        key={paneKey}
+        ref={paneRef}
+        onScroll={rememberScroll}
+        onWheelCapture={stopRestoring}
+        onPointerDownCapture={stopRestoring}
+        onKeyDownCapture={(event) => {
+          if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) stopRestoring();
+        }}
         aria-label={note ? noteTitle(note) : trashView ? "Trash" : "Page"}
         className={cn(
           "min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain",
           showPage ? "flex" : "hidden md:flex",
         )}
       >
-        {page}
+        <div ref={contentRef} className="flex min-h-full min-w-0 shrink-0 flex-col">
+          {page}
+        </div>
       </section>
     </div>
   );

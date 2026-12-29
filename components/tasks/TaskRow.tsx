@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Play, Clock3, ChevronRight, Repeat2, Star } from "lucide-react";
+import { Play, Clock3, ChevronRight, Repeat2, Star } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import {
@@ -13,6 +13,9 @@ import {
 import { useTag } from "@/hooks/useTag";
 import { ProjectIcon } from "./ProjectIcon";
 import { TaskRowActions } from "./TaskRowActions";
+import { TaskCompletionCheck } from "./TaskCompletionCheck";
+import { setTaskDone, taskCompletionStyle, useTaskCompleting } from "./task-actions";
+import completionStyles from "./task-completion.module.css";
 
 interface TaskRowProps {
   task: Task;
@@ -26,7 +29,7 @@ interface TaskRowProps {
   active?: boolean;
   selected?: boolean;
   onSelect: () => void;
-  onComplete: () => void;
+  staysWhenDone?: boolean;
   onFocus: () => void;
 }
 export function TaskRow({
@@ -41,13 +44,18 @@ export function TaskRow({
   active,
   selected,
   onSelect,
-  onComplete,
+  staysWhenDone,
   onFocus,
 }: TaskRowProps) {
   const savedTags = useTag((s) => s.savedTags);
   const deadline = taskDeadline(task);
+  const completing = useTaskCompleting(task);
+  const done = !!task.completedAt || completing;
+  const onComplete = () => void setTaskDone(task);
   return (
-    <TaskRowActions task={task} onOpen={onSelect} onComplete={onComplete} onFocus={onFocus}>
+    <div className={cn(completionStyles.collapse, completing && !staysWhenDone && completionStyles.collapsing)}
+      style={taskCompletionStyle}>
+    <TaskRowActions task={task} onOpen={onSelect} onFocus={onFocus}>
     <div
       className={cn(
         "group flex min-w-0 items-start gap-3 rounded-lg px-2 py-3 transition-colors md:gap-2.5 md:py-2.5 duration-150 hover:bg-muted/50",
@@ -74,13 +82,14 @@ export function TaskRow({
       <button
         onClick={onComplete}
         disabled={!!task.deletedAt}
-        aria-pressed={!!task.completedAt}
+        aria-pressed={done}
+        aria-disabled={completing}
         aria-label={
           task.completedAt ? `Reopen ${task.title}` : `Complete ${task.title}`
         }
         className={cn(
-          "relative mt-0.5 grid size-5 shrink-0 place-items-center rounded-lg border-2 after:absolute after:-inset-2.5 after:content-[''] focus-visible:outline-2 focus-visible:outline-primary",
-          task.completedAt
+          "relative mt-0.5 grid size-5 shrink-0 place-items-center rounded-lg border-2 after:absolute after:-inset-2.5 after:content-[''] focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors motion-safe:duration-150",
+          done
             ? "border-primary bg-primary text-primary-foreground"
             : task.priority === 3
               ? "border-destructive"
@@ -89,7 +98,7 @@ export function TaskRow({
                 : "border-muted-foreground/40",
         )}
       >
-        {task.completedAt && <Check className="size-3" />}
+        <TaskCompletionCheck checked={done} className="size-3" />
       </button>
       <button
         onClick={onSelect}
@@ -99,7 +108,7 @@ export function TaskRow({
         <span
           className={cn(
             "block text-[0.9375rem] font-medium break-words md:text-sm",
-            task.completedAt && "line-through",
+            done && "line-through",
           )}
         >
           {task.title}
@@ -177,5 +186,6 @@ export function TaskRow({
       )}
     </div>
     </TaskRowActions>
+    </div>
   );
 }

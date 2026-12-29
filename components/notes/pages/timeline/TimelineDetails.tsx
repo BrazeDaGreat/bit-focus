@@ -4,16 +4,18 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { timelineTime, type TimelineItem } from "@/lib/note-pages/timeline";
 import { PageRichText } from "../PageRichText";
+import type { NoteFindRequest } from "../../editor/search-highlight";
 import { readTimelineInput, timelineDateLabel, timelineInputValue } from "./dates";
 
 interface TimelineDetailsProps {
   item: TimelineItem;
   noteUid?: string;
   readOnly: boolean;
+  find?: NoteFindRequest;
   onChange: (changes: Partial<Pick<TimelineItem, "title" | "start" | "end" | "body" | "done">>) => void;
 }
 
-export function TimelineDetails({ item, noteUid, readOnly, onChange }: TimelineDetailsProps) {
+export function TimelineDetails({ item, noteUid, readOnly, onChange, find }: TimelineDetailsProps) {
   const id = useId();
   const [dates, setDates] = useState(() => ({
     start: timelineInputValue(item.start),
@@ -77,7 +79,7 @@ export function TimelineDetails({ item, noteUid, readOnly, onChange }: TimelineD
       )}
       <div className="space-y-2">
         {!readOnly && <p className="text-sm font-medium">Details</p>}
-        <PageRichText value={item.body} noteUid={noteUid} readOnly={readOnly} label="Timeline item details"
+        <PageRichText value={item.body} noteUid={noteUid} readOnly={readOnly} label="Timeline item details" find={find}
           placeholder="Add details…" className={readOnly ? undefined : "rounded-xl border bg-muted/30 focus-within:border-ring"}
           editorClassName={readOnly ? undefined : "min-h-40 px-3 py-2"} onChange={(body) => onChange({ body })} />
       </div>

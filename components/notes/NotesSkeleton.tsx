@@ -52,7 +52,7 @@ export function NoteEditorSkeleton() {
 /** Masthead and a few lines of body. */
 export function NotePageSkeleton() {
   return (
-    <div className={`mx-auto w-full max-w-5xl px-5 pt-14 sm:px-8 ${PULSE}`}>
+    <div className={`mx-auto w-full max-w-5xl px-5 pt-10 sm:px-8 sm:pt-16 ${PULSE}`}>
       <Skeleton className="mb-6 h-3 w-40 rounded-md" />
       <Skeleton className="size-14 rounded-2xl" />
       <Skeleton className="mt-5 h-10 w-2/3 rounded-lg" />

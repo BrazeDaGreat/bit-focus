@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import LoadError from "@/components/LoadError";
 import { taskSaveFailed } from "./task-save-failed";
+import { deleteTask, setTaskDone, useTaskCompleting } from "./task-actions";
+import { TaskUndoNotice } from "./TaskUndoNotice";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useTag } from "@/hooks/useTag";
@@ -60,6 +62,7 @@ export function TaskDetails({
   onOpenTask?: (task: Task) => void;
 }) {
   const tasks = useTasks((s) => s.tasks);
+  const completing = useTaskCompleting(task);
   const updateTask = useTasks((s) => s.updateTask);
   const removeForever = useTasks((s) => s.removeForever);
   const attachments = useTaskAttachments(task.uid);
@@ -106,13 +109,7 @@ export function TaskDetails({
   const moveToTrash = async () => {
     setBusy(true);
     try {
-      await updateTask(task.id!, { deletedAt: new Date() });
-      toast("Task deleted", {
-        action: { label: "Undo", onClick: () => void save({ deletedAt: null }) },
-      });
-      onClose();
-    } catch {
-      toast.error("Could not delete task");
+      await deleteTask(task, onClose);
     } finally {
       setBusy(false);
     }
@@ -120,6 +117,7 @@ export function TaskDetails({
 
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto p-5">
+      <div className="sticky -top-5 z-10 empty:hidden"><TaskUndoNotice task={task} /></div>
       {parent && <button type="button" onClick={() => onOpenTask(parent)} className="rounded-lg bg-muted/40 px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Part of <span className="text-foreground">{parent.title}</span></button>}
       <div className="flex items-start gap-2">
         <Input
@@ -132,7 +130,8 @@ export function TaskDetails({
                 if (!title.trim()) setTitle(task.title);
               });
           }}
-          className="h-auto flex-1 border-0 bg-transparent px-0 py-1 text-lg font-semibold shadow-none md:text-lg focus-visible:ring-2"
+          className={cn("h-auto flex-1 border-0 bg-transparent px-0 py-1 text-lg font-semibold shadow-none md:text-lg focus-visible:ring-2",
+            (completing || task.completedAt) && "line-through")}
           disabled={!!task.deletedAt}
         />
         <button
@@ -201,9 +200,8 @@ export function TaskDetails({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() =>
-                void save({ completedAt: task.completedAt ? null : new Date() })
-              }
+              aria-disabled={completing}
+              onClick={() => void setTaskDone(task)}
             >
               <Check className="size-4" />
               {task.completedAt ? "Reopen" : "Complete"}

@@ -46,6 +46,14 @@ export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
   longBreakInterval: 4,
 };
 
+/** Apply the same bounds when restoring a timer and editing it. */
+export const POMODORO_LIMITS = {
+  focusDuration: { min: 1, max: 180, step: 5 },
+  breakDuration: { min: 1, max: 60, step: 5 },
+  longBreakDuration: { min: 1, max: 120, step: 5 },
+  longBreakInterval: { min: 2, max: 8, step: 1 },
+};
+
 /** Seconds added by one press of "+5 min" */
 export const EXTEND_STEP_SECONDS = 5 * 60;
 
@@ -55,6 +63,8 @@ export const EXTEND_STEP_SECONDS = 5 * 60;
  * focus time.
  */
 export const SHORT_PAUSE_MS = 5 * 60 * 1000;
+
+export const MIN_FOCUS_SESSION_SECONDS = 60;
 
 /** One uninterrupted stretch of a session, in wall-clock milliseconds */
 export interface FocusSegment {
@@ -143,7 +153,7 @@ export function sessionSegments(state: PomoState, endTime: number): FocusSegment
   const merged = groups
     .filter((g) => g.active > 0)
     .map((g) => ({ start: g.end - g.active, end: g.end }));
-  const substantial = merged.filter((seg) => seg.end - seg.start >= 60_000);
+  const substantial = merged.filter((seg) => seg.end - seg.start >= MIN_FOCUS_SESSION_SECONDS * 1000);
   return substantial.length > 0 ? substantial : merged;
 }
 
@@ -155,6 +165,16 @@ export function segmentsSeconds(segments: FocusSegment[]): number {
 /** Whether the clock is measuring focus (anything but a Pomodoro break). */
 export function isFocusTime(state: PomoState): boolean {
   return state.mode === "standard" || state.phase === "focus";
+}
+
+export type SessionEndLabel = "Discard session" | "End & save" | "Skip break";
+
+/** Use the same active stretches as the save, including fractional seconds across pauses. */
+export function sessionEndLabel(state: PomoState, now: number): SessionEndLabel | null {
+  if (!isFocusTime(state)) return "Skip break";
+  const seconds = segmentsSeconds(sessionSegments(state, now));
+  if (seconds >= MIN_FOCUS_SESSION_SECONDS) return "End & save";
+  return state.isRunning || state.elapsedSeconds > 0 || state.segments.length > 0 ? "Discard session" : null;
 }
 
 /**
@@ -209,12 +229,17 @@ export function phaseLabel(state: Pick<PomoState, "phase" | "isLongBreak">): str
 
 /** Fill in fields missing from settings saved by older versions. */
 export function normalizeSettings(raw: Partial<PomodoroSettings> | null | undefined): PomodoroSettings {
-  const merged = { ...DEFAULT_POMODORO_SETTINGS, ...(raw ?? {}) };
+  function readSetting(key: keyof PomodoroSettings) {
+    const value = Number(raw?.[key]);
+    const { min, max } = POMODORO_LIMITS[key];
+    return Number.isInteger(value) && value >= min && value <= max
+      ? value : DEFAULT_POMODORO_SETTINGS[key];
+  }
   return {
-    focusDuration: Math.max(1, Number(merged.focusDuration) || DEFAULT_POMODORO_SETTINGS.focusDuration),
-    breakDuration: Math.max(1, Number(merged.breakDuration) || DEFAULT_POMODORO_SETTINGS.breakDuration),
-    longBreakDuration: Math.max(1, Number(merged.longBreakDuration) || DEFAULT_POMODORO_SETTINGS.longBreakDuration),
-    longBreakInterval: Math.max(1, Number(merged.longBreakInterval) || DEFAULT_POMODORO_SETTINGS.longBreakInterval),
+    focusDuration: readSetting("focusDuration"),
+    breakDuration: readSetting("breakDuration"),
+    longBreakDuration: readSetting("longBreakDuration"),
+    longBreakInterval: readSetting("longBreakInterval"),
   };
 }
 

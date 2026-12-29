@@ -42,6 +42,7 @@ import db from "@/lib/db";
 import { mintUid } from "@/lib/sync/tracker";
 import { createStoreLoader, loadErrorMessage } from "@/lib/store-loader";
 import { useRewards } from "@/hooks/useRewards";
+import type { CompletionRow, PendingCompletion, TimerSaveResult } from "@/lib/timer-completion";
 
 /**
  * Focus Session Data Interface
@@ -98,11 +99,12 @@ interface FocusState {
     Promise<{ id: number; uid: string; amount: number }>;
   /**
    * Insert sessions that carry their own uid, skipping any uid already
-   * stored. All-or-nothing; resolves with how many rows were inserted.
+   * stored. Resolves with the committed row count and earnings.
    */
   addFocusSessionsOnce: (
-    rows: (Omit<FocusSession, "id" | "uid"> & { uid: string })[]
-  ) => Promise<number>;
+    rows: CompletionRow[],
+    completion?: PendingCompletion
+  ) => Promise<TimerSaveResult>;
   /** Re-read every session from the database */
   loadFocusSessions: () => Promise<void>;
   /** Load when nothing is held yet, or the stored sessions changed. Use this on page visits. */
@@ -264,27 +266,18 @@ export const useFocus = create<FocusState>((set) => {
    *
    * @async
    * @param rows - Sessions to insert, each with a caller-chosen uid
-   * @returns {Promise<number>} How many rows were new
+   * @returns The committed row count and earnings
    */
-  addFocusSessionsOnce: async (rows) => {
-    if (rows.length === 0) return 0;
-    const added = await db.transaction("rw", db.focus, async () => {
-      const uids = rows.map((row) => row.uid);
-      const existing = new Set(
-        (await db.focus.where("uid").anyOf(uids).toArray()).map((row) => row.uid)
-      );
-      const fresh = rows.filter((row) => !existing.has(row.uid));
-      if (fresh.length === 0) return [];
-      const ids = await db.focus.bulkAdd(fresh, { allKeys: true });
-      return fresh.map((row, i) => ({ ...row, id: ids[i] as number }));
-    });
+  addFocusSessionsOnce: async (rows, completion) => {
+    if (rows.length === 0) return { inserted: 0, gemsEarned: 0 };
+    const { added, gemsEarned } = await useRewards.getState().saveTimerSessions(rows, completion);
 
     if (added.length > 0) {
       set((state) => ({
         focusSessions: [...added, ...state.focusSessions].sort(byStartDesc),
       }));
     }
-    return added.length;
+    return { inserted: added.length, gemsEarned };
   },
 
   /**

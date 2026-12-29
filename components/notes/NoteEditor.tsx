@@ -10,7 +10,9 @@ import { addNoteAssets } from "@/lib/note-assets";
 import { validNoteLink } from "@/lib/note-extensions";
 import { parseNoteContent, type Note } from "@/lib/notes";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { SaveStatus } from "@/components/SaveStatusIndicator";
 import { editableNoteExtensions } from "./editor/extensions";
+import { useSearchHighlight, type NoteFindRequest } from "./editor/search-highlight";
 import { EditorMenus } from "./editor/EditorMenus";
 import { SlashMenu } from "./editor/SlashMenu";
 import { NoteLinkMenu } from "./editor/NoteLinkMenu";
@@ -23,11 +25,14 @@ export interface NoteEditorProps {
   editorRef?: MutableRefObject<Editor | null>;
   /** Receives a function that saves typing still waiting on autosave. */
   flushRef?: MutableRefObject<(() => Promise<void>) | null>;
-  onStatusChange?: (status: "saved" | "saving" | "error") => void;
+  onStatusChange?: (status: SaveStatus) => void;
   onStats?: (stats: { words: number; characters: number }) => void;
+  find?: NoteFindRequest;
 }
 
-export default function NoteEditor({ note, readOnly = false, editorRef, flushRef, onStatusChange, onStats }: NoteEditorProps): JSX.Element {
+export default function NoteEditor({
+  note, readOnly = false, editorRef, flushRef, onStatusChange, onStats, find,
+}: NoteEditorProps): JSX.Element {
   const callbacks = useRef({ onStatusChange, onStats });
   callbacks.current = { onStatusChange, onStats };
   const currentNote = useRef(note); currentNote.current = note;
@@ -39,7 +44,7 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
   const saved = useRef(note.content || "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const status = useRef<"saved" | "saving" | "error" | null>(null);
+  const status = useRef<SaveStatus | null>(null);
   const inFlight = useRef<Promise<void> | null>(null);
   const slashKey = useRef<((event: KeyboardEvent) => boolean) | null>(null);
   const pageLinkKey = useRef<((event: KeyboardEvent) => boolean) | null>(null);
@@ -47,7 +52,7 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
   const attachRef = useRef<(files: File[], position?: number) => Promise<void>>(async () => {});
   const initialContent = useRef(parseNoteContent(recovered.current ?? note.content));
   const extensions = useMemo(() => editableNoteExtensions(), []);
-  const reportStatus = useCallback((next: "saved" | "saving" | "error") => {
+  const reportStatus = useCallback((next: SaveStatus) => {
     if (status.current === next) return;
     status.current = next; callbacks.current.onStatusChange?.(next);
   }, []);
@@ -122,7 +127,10 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
         void attachRef.current(files, position); return true;
       },
     },
-    onCreate: ({ editor: e }) => { reportStatus("saved"); reportStats(e); },
+    onCreate: ({ editor: e }) => {
+      if (status.current === null) reportStatus(pending.current === null ? "saved" : "saving");
+      reportStats(e);
+    },
     onUpdate: ({ editor: e }) => {
       pending.current = JSON.stringify(e.getJSON());
       if (status.current !== "error") reportStatus("saving");
@@ -167,6 +175,7 @@ export default function NoteEditor({ note, readOnly = false, editorRef, flushRef
       statsTimer.current = null; void flush();
     };
   }, [flush]);
+  useSearchHighlight(editor, find);
 
   attachRef.current = async (files, position) => {
     if (!editor || readOnly || !note.uid) return;

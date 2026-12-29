@@ -104,7 +104,6 @@ export function TaskWorkspace({
   const loading = useTasks((s) => s.loading);
   const error = useTasks((s) => s.error);
   const loadTasks = useTasks((s) => s.loadTasks);
-  const updateTask = useTasks((s) => s.updateTask);
   const projects = useProjects((s) => s.projects);
   const loadingProjects = useProjects((s) => s.loadingProjects);
   const projectsError = useProjects((s) => s.loadError);
@@ -180,10 +179,6 @@ export function TaskWorkspace({
       tag: task.primaryTag || task.tags[0] || "Focus",
     });
     toast(`Focusing on ${task.title}`);
-  };
-  const toggleDone = (task: Task) => {
-    const completedAt = task.completedAt ? null : new Date();
-    act("the task", () => updateTask(task.id!, { completedAt }));
   };
 
   const closedIds = useMemo(
@@ -287,7 +282,6 @@ export function TaskWorkspace({
         active={timer.isRunning && timer.task?.uid === task.uid}
         selected={selectedTask?.id === task.id}
         onSelect={() => openTask(task)}
-        onComplete={() => toggleDone(task)}
         onFocus={() => focusTask(task)}
       />
     );

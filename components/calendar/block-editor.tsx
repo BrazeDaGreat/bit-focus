@@ -8,16 +8,17 @@ import {
   isValid,
   parse,
 } from "date-fns";
-import { ChevronDown, Clock3, Link2, Play, Repeat2, Trash2, X } from "lucide-react";
+import { ChevronDown, Clock3, Link2, Play, Repeat2, Trash2, TriangleAlert, X } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { toast } from "sonner";
 import type { TimeBlock, TimeblockRecurrence } from "@/lib/db";
 import type { Task } from "@/lib/tasks";
 import { useTag, type SavedTag } from "@/hooks/useTag";
-import type { SeriesScope } from "@/hooks/useTimeblocks";
+import { useTimeblocks, type SeriesScope } from "@/hooks/useTimeblocks";
 import {
   describeRecurrence,
   minutesBetween,
+  overlappingTimeblocks,
   pomodoroHint,
   type TimeblockOccurrence,
 } from "@/lib/timeblocks";
@@ -68,6 +69,7 @@ export function BlockEditor({
   onClose,
 }: EditorProps) {
   const occurrence = target.occurrence;
+  const timeblocks = useTimeblocks((state) => state.timeblocks);
   const original = occurrence?.block;
   const [title, setTitle] = useState(original?.title || "");
   const [taskUid, setTaskUid] = useState(original?.taskUid || "");
@@ -128,6 +130,7 @@ export function BlockEditor({
   const hint = valid
     ? pomodoroHint(minutesBetween(start, end), settings)
     : null;
+  const overlapCount = valid ? overlappingTimeblocks(timeblocks, start, end, occurrence?.key).length : 0;
   const isHappening =
     !!target.occurrence && target.start <= now && target.end > now;
 
@@ -476,6 +479,12 @@ export function BlockEditor({
           {endDayOffset > 0 && isValid(end) && (
             <p className="font-mono text-xs tabular-nums text-muted-foreground">
               Ends {format(end, "EEE, MMM d")}
+            </p>
+          )}
+          {overlapCount > 0 && (
+            <p role="status" className="flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+              <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+              Overlaps {overlapCount} {overlapCount === 1 ? "planned block" : "planned blocks"} at this time.
             </p>
           )}
           {!valid && (

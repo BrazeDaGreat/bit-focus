@@ -34,7 +34,7 @@ import { useTimeblocks } from "@/hooks/useTimeblocks";
 import { useFocusGoal } from "@/hooks/useFocusGoal";
 import { cn, formatClock, getTagColor } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FaPause, FaPlay, FaYoutube } from "react-icons/fa";
+import { FaPause, FaPlay, FaSquare, FaYoutube } from "react-icons/fa";
 import {
   FaChevronDown,
   FaHashtag,
@@ -46,6 +46,7 @@ import { IoIosTimer } from "react-icons/io";
 import { GiTomato } from "react-icons/gi";
 import { TbDeviceMobileRotated, TbPictureInPicture } from "react-icons/tb";
 import LoadError from "@/components/LoadError";
+import { TIMER_STATE_ENTER, timerMotionKey } from "@/components/timer-motion";
 import MultitaskRow from "./Multitask";
 import FocusSessionActions from "./SessionActions";
 import GoalPill from "./GoalPill";
@@ -111,13 +112,21 @@ function FocusStage(): JSX.Element {
   // A timer started under a second ago has nothing elapsed yet, but can be reset.
   const hasElapsed = state.isRunning || state.hasElapsed;
   const isBreak = state.mode === "pomodoro" && state.phase === "break";
-  const canReset = hasElapsed || isBreak;
+  const startLabel = state.isRunning ? "Pause" : hasElapsed ? "Resume" : isBreak ? "Start break" : "Start";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-4">
-          {state.task && <div className="max-w-sm rounded-xl bg-primary/12 px-4 py-2 text-center text-sm"><p className="text-[11px] text-muted-foreground">Current task</p><p className="mt-1 font-medium">{state.task.title}</p><p className="mt-1 text-xs text-muted-foreground">Saved under #{state.task.tag}</p></div>}
+          <div className="flex h-16 w-full max-w-sm shrink-0 items-center justify-center">
+            {state.task && (
+              <div className={cn("min-w-0 max-w-full rounded-xl bg-primary/12 px-4 py-1.5 text-center text-sm", TIMER_STATE_ENTER)}>
+                <p className="text-[11px] text-muted-foreground">Current task</p>
+                <p className="truncate font-medium">{state.task.title}</p>
+                <p className="truncate text-xs text-muted-foreground">Saved under #{state.task.tag}</p>
+              </div>
+            )}
+          </div>
           <TimerRing />
           <div className="flex min-h-16 w-full max-w-md shrink-0 items-center justify-center">
             <FocusBlockRow />
@@ -167,35 +176,32 @@ function FocusStage(): JSX.Element {
           </div>
 
           {/* Session controls — the middle of the dock */}
-          <div className="grid h-10 w-full max-w-[30rem] grid-cols-[minmax(0,1fr)_clamp(7.5rem,34%,10rem)_minmax(0,1fr)] items-center gap-1 justify-self-center @xl:col-span-2 @xl:row-start-2 @5xl:col-span-1 @5xl:col-start-2 @5xl:row-start-1 @5xl:w-[30rem]">
+          <div className="grid h-10 w-full max-w-[30rem] grid-cols-[minmax(0,1fr)_minmax(4.75rem,1fr)_minmax(6.1rem,1.2fr)_minmax(0,1fr)] items-center gap-1 justify-self-center @xl:col-span-2 @xl:row-start-2 @5xl:col-span-1 @5xl:col-start-2 @5xl:row-start-1 @5xl:w-[30rem]">
             {state.mode === "standard" && <GoalPill />}
 
-            <div className="col-start-2 flex items-center gap-1">
+            <DockButton
+              primary
+              onClick={state.isRunning ? pause : start}
+              title={startLabel}
+              className={cn("col-start-2", DOCK_SLOT_BUTTON)}
+            >
+              <span key={startLabel} className={cn("flex items-center gap-1.5", TIMER_STATE_ENTER)}>
+                {state.isRunning ? <FaPause className="hidden size-3 @md:block" /> : <FaPlay className="hidden size-3 @md:block" />}
+                {startLabel}
+              </span>
+            </DockButton>
+            {state.endLabel && (
               <DockButton
-                primary
-                onClick={state.isRunning ? pause : start}
-                icon={
-                  state.isRunning ? (
-                    <FaPause className="hidden size-3.5 @md:block" />
-                  ) : (
-                    <FaPlay className={cn("size-3.5", canReset && "hidden @md:block")} />
-                  )
-                }
-                className={cn("flex-1", DOCK_SLOT_BUTTON)}
+                onClick={reset}
+                title={state.endLabel}
+                className={cn("col-start-3", DOCK_SLOT_BUTTON)}
               >
-                {state.isRunning ? "Pause" : hasElapsed ? "Resume" : "Start"}
+                <span key={state.endLabel} className={cn("flex items-center gap-1.5", TIMER_STATE_ENTER)}>
+                  {isBreak ? <FaForwardFast className="hidden size-3 @md:block" /> : <FaSquare className="hidden size-2.5 @md:block" />}
+                  {state.endLabel}
+                </span>
               </DockButton>
-              {canReset && (
-                <DockButton
-                  onClick={reset}
-                  icon={<FaForwardFast className="hidden size-3 @md:block" />}
-                  title={isBreak ? "Skip the break" : "Reset the timer"}
-                  className={cn("w-12 @md:w-16", DOCK_SLOT_BUTTON, DOCK_BUTTON_ENTER)}
-                >
-                  {isBreak ? "Skip" : "Reset"}
-                </DockButton>
-              )}
-            </div>
+            )}
 
             <TagSelectorPill />
           </div>
@@ -334,7 +340,7 @@ function TimerRing(): JSX.Element {
     >
       {/* Phase colour bleeds softly behind the ring */}
       <div
-        className="absolute inset-6 rounded-full opacity-[0.07] blur-2xl transition-colors duration-700"
+        className="absolute inset-6 rounded-full opacity-[0.07] blur-2xl motion-safe:transition-colors motion-safe:duration-700"
         style={{ backgroundColor: ring.color }}
         aria-hidden="true"
       />
@@ -362,28 +368,29 @@ function TimerRing(): JSX.Element {
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="transition-[stroke-dashoffset,stroke] duration-700 ease-out"
+          className="motion-safe:transition-[stroke-dashoffset,stroke] motion-safe:duration-700 motion-safe:ease-out"
         />
       </svg>
 
       <div className="absolute inset-0 grid grid-rows-[1fr_auto_1fr] justify-items-center">
         <span
-          className="mb-2 flex items-center gap-1.5 self-end text-[11px] font-medium uppercase tracking-[0.16em] transition-colors duration-700"
+          className="mb-2 flex items-center gap-1.5 self-end text-[11px] font-medium uppercase tracking-[0.16em] motion-safe:transition-colors motion-safe:duration-700"
           style={{ color: ring.color }}
         >
-          {isRunning && (
-            <span
-              className="size-1.5 rounded-full motion-safe:animate-pulse"
-              style={{ backgroundColor: ring.color }}
-            />
-          )}
-          {ring.label}
+          <span
+            aria-hidden="true"
+            className={cn("size-1.5 rounded-full bg-current", isRunning ? "motion-safe:animate-pulse" : "opacity-30")}
+          />
+          <span key={`${ring.label}:${isRunning}`} className={TIMER_STATE_ENTER}>{ring.label}</span>
         </span>
 
         <span
-          className="select-none font-mono text-5xl leading-none font-semibold tracking-tighter tabular-nums md:text-6xl"
+          className={cn(
+            "select-none font-mono text-5xl leading-none font-semibold tracking-tighter tabular-nums motion-safe:transition-opacity motion-safe:duration-300 md:text-6xl",
+            !isRunning && state.elapsedSeconds > 0 && "opacity-55",
+          )}
         >
-          {formatClock(seconds)}
+          <span key={timerMotionKey(state)} className={TIMER_STATE_ENTER}>{formatClock(seconds)}</span>
         </span>
 
         <div className="flex flex-col items-center">
@@ -463,7 +470,7 @@ function DockButton({
   /** Fetches what the button opens, ahead of the click. */
   onPreload?: () => Promise<unknown>;
   title?: string;
-  icon: JSX.Element;
+  icon?: JSX.Element;
   className?: string;
   children?: ReactNode;
 }): JSX.Element {
@@ -523,7 +530,7 @@ function TagSelectorPill(): JSX.Element {
       disabled={!!state.task}
       className={cn(
         DOCK_BUTTON_BASE,
-        "col-start-3 w-full min-w-0 justify-center gap-1 px-1.5 text-xs",
+        "col-start-4 w-full min-w-0 justify-center gap-1 px-1.5 text-xs",
         tag
           ? "text-foreground hover:opacity-90"
           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"

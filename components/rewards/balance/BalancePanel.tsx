@@ -15,9 +15,10 @@ import { useMemo, useState } from "react";
 import { MoreHorizontal, SlidersHorizontal } from "lucide-react";
 import LoadError from "@/components/LoadError";
 import { BalanceSkeleton } from "@/components/rewards/RewardsSkeleton";
-import { Gems } from "@/components/rewards/Gem";
+import { AnimatedGems, Gems } from "@/components/rewards/Gem";
 import { RewardIcon } from "@/components/rewards/reward-icons";
 import { useRewards, useRewardsUi } from "@/hooks/useRewards";
+import { useTag } from "@/hooks/useTag";
 import { useRewardSettings } from "@/hooks/useRewardSettings";
 import {
   balanceOf,
@@ -26,6 +27,7 @@ import {
   goalOf,
   loansOf,
   priceOf,
+  rateFor,
   progressToward,
   shortfall,
   startOfDay,
@@ -62,7 +64,10 @@ export function BalancePanel() {
   const setGoal = useRewards((s) => s.setGoal);
   const toggleDiscount = useRewards((s) => s.toggleDiscount);
   const openBalanceDialog = useRewardsUi((s) => s.openBalanceDialog);
-  const rate = useRewardSettings((s) => s.rate);
+  const baseRate = useRewardSettings((s) => s.rate);
+  const tagRates = useRewardSettings((s) => s.tagRates);
+  const tag = useTag((s) => s.tag);
+  const rate = rateFor(tag ?? undefined, { rate: baseRate, tagRates });
   const debtCap = useRewardSettings((s) => s.debtCap);
   const menu = usePointMenu<MenuTarget>();
   const [discountsOpen, setDiscountsOpen] = useState(false);
@@ -128,7 +133,7 @@ export function BalancePanel() {
           {/* Lead: the balance */}
           <div className="flex min-w-0 flex-col gap-1 lg:w-72 lg:shrink-0">
             <span className={EYEBROW}>Balance</span>
-            <Gems
+            <AnimatedGems
               amount={balance}
               className={cn("font-mono text-4xl font-semibold tracking-tight", balance < 0 && "text-destructive")}
               iconClassName="size-7 text-muted-foreground"
@@ -202,8 +207,9 @@ export function BalancePanel() {
                   <p className="text-xs text-muted-foreground">
                     <Gems amount={goalShort} className="text-foreground" /> to go
                     {Number.isFinite(focusMinutesFor(goalShort, rate)) && (
-                      <> · ≈ {formatFocusTime(focusMinutesFor(goalShort, rate))} of focus</>
+                      <> · ≈ {formatFocusTime(focusMinutesFor(goalShort, rate))} of focus at {rate} {rate === 1 ? "gem" : "gems"}/hour for {tag ? `#${tag}` : "untagged focus"} (before loan repayments)</>
                     )}
+                    {rate <= 0 && <> · {tag ? `#${tag}` : "Untagged focus"} earns 0 gems/hour</>}
                   </p>
                 ) : (
                   <div className="flex items-center justify-between gap-2">

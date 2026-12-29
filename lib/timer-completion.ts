@@ -18,10 +18,13 @@
  * @since v0.24.0
  */
 
-import type { FocusSegment } from "@/lib/timer-state";
+import { MIN_FOCUS_SESSION_SECONDS, type FocusSegment } from "@/lib/timer-state";
 
-/** localStorage key of the journal. Device-local: never synced or backed up. */
+/** Older releases stored all pending sessions in one array. */
 export const COMPLETION_JOURNAL_KEY = "pomoPendingCompletions";
+// Older tabs also exclude this namespace from sync and backup/restore.
+// A new top-level prefix would let a beta tab export pending sessions.
+export const COMPLETION_ENTRY_PREFIX = "bitfocus.sync.pendingFocus.";
 
 /** A finished focus session that has not been confirmed saved yet. */
 export interface PendingCompletion {
@@ -29,6 +32,7 @@ export interface PendingCompletion {
   id: string;
   tag: string;
   taskUid?: string;
+  taskTitle?: string;
   projectUid?: string;
   /** Active stretches to save, already merged by sessionSegments */
   segments: FocusSegment[];
@@ -54,6 +58,8 @@ export interface CompletionRow {
 
 /** Minimal key-value storage; localStorage satisfies it. */
 export interface JournalStorage {
+  readonly length: number;
+  key(index: number): string | null;
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
@@ -62,15 +68,16 @@ export interface JournalStorage {
 export interface CompletionDeps {
   /** Where the journal lives; null when browser storage is unavailable */
   storage: JournalStorage | null;
-  /**
-   * Insert rows whose uid is not stored yet, atomically.
-   * Resolves with how many rows were inserted.
-   */
-  save(rows: CompletionRow[]): Promise<number>;
-  /** Grant rewards for a saved session. A throw is logged; the saved session stands. */
-  award(points: number, completion: PendingCompletion): void;
+  /** Insert new rows and any earnings in one transaction. */
+  save(rows: CompletionRow[], completion: PendingCompletion): Promise<TimerSaveResult>;
   /** Side effects that depend on a newly committed session. */
-  onSaved?(completion: PendingCompletion): void;
+  onSaved?(completion: PendingCompletion, gemsEarned: number): void;
+}
+
+export interface TimerSaveResult {
+  inserted: number;
+  /** Amount committed to the earning row, in hundredths of a gem. */
+  gemsEarned: number;
 }
 
 /** Result of processing one completion. */
@@ -96,6 +103,7 @@ export function createCompletion(input: {
   segments: FocusSegment[];
   seconds: number;
   taskUid?: string;
+  taskTitle?: string;
   projectUid?: string;
   createdAt: number;
   id?: string;
@@ -105,6 +113,7 @@ export function createCompletion(input: {
     id: input.id ?? mintId(),
     tag: input.tag,
     ...(input.taskUid ? { taskUid: input.taskUid } : {}),
+    ...(input.taskTitle ? { taskTitle: input.taskTitle } : {}),
     ...(input.projectUid ? { projectUid: input.projectUid } : {}),
     segments: input.segments.map((s) => ({ start: s.start, end: s.end })),
     points: Math.floor(input.seconds / 60),
@@ -134,8 +143,9 @@ function isCompletion(v: unknown): v is PendingCompletion {
     typeof c.tag === "string" &&
     typeof c.points === "number" &&
     Number.isFinite(c.points) && c.points >= 0 &&
-    Number.isFinite(c.seconds) && c.seconds >= 60 &&
+    Number.isFinite(c.seconds) && c.seconds >= MIN_FOCUS_SESSION_SECONDS &&
     Number.isFinite(c.createdAt) &&
+    (c.taskTitle === undefined || typeof c.taskTitle === "string") &&
     (c.pomodoro === undefined || (!!c.pomodoro && typeof c.pomodoro.completed === "boolean")) &&
     Array.isArray(c.segments) &&
     c.segments.length > 0 &&
@@ -143,14 +153,47 @@ function isCompletion(v: unknown): v is PendingCompletion {
   );
 }
 
-/** Read the journal, ignoring anything malformed. */
-export function readJournal(storage: JournalStorage | null): PendingCompletion[] {
-  if (!storage) return [];
+function readLegacyJournal(storage: JournalStorage): PendingCompletion[] {
   try {
     const parsed = JSON.parse(storage.getItem(COMPLETION_JOURNAL_KEY) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter(isCompletion) : [];
   } catch {
     return [];
+  }
+}
+
+/** One key per session, so tabs never rewrite one another's pending saves. */
+export function readJournal(storage: JournalStorage | null): PendingCompletion[] {
+  if (!storage) return [];
+  const entries = new Map(readLegacyJournal(storage).map(c => [c.id, c]));
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (!key?.startsWith(COMPLETION_ENTRY_PREFIX)) continue;
+      try {
+        const c = JSON.parse(storage.getItem(key) ?? "null");
+        if (isCompletion(c) && key === COMPLETION_ENTRY_PREFIX + c.id) entries.set(c.id, c);
+      } catch {
+        // A damaged entry must not prevent recovery of the rest.
+      }
+    }
+  } catch {
+    // Storage access can be denied even when the object exists.
+  }
+  return [...entries.values()];
+}
+
+function removeSavedEntry(storage: JournalStorage | null, id: string) {
+  if (!storage) return;
+  try {
+    storage.removeItem(COMPLETION_ENTRY_PREFIX + id);
+    const legacy = readLegacyJournal(storage);
+    if (!legacy.some(c => c.id === id)) return;
+    const remaining = legacy.filter(c => c.id !== id);
+    if (remaining.length) storage.setItem(COMPLETION_JOURNAL_KEY, JSON.stringify(remaining));
+    else storage.removeItem(COMPLETION_JOURNAL_KEY);
+  } catch {
+    // The row is committed. Replaying it later is idempotent.
   }
 }
 
@@ -163,11 +206,10 @@ export function readJournal(storage: JournalStorage | null): PendingCompletion[]
 export class CompletionQueue {
   private pending = new Map<string, PendingCompletion>();
   private inflight = new Map<string, Promise<CompletionOutcome>>();
-  private journalStored = false;
+  private memoryOnly = new Set<string>();
 
   constructor(private deps: CompletionDeps) {
     for (const c of readJournal(deps.storage)) this.pending.set(c.id, c);
-    this.journalStored = this.pending.size > 0;
   }
 
   /** Completions waiting to be saved, oldest first. */
@@ -176,20 +218,7 @@ export class CompletionQueue {
   }
 
   /** False means a failed save can currently be recovered only in this tab. */
-  isDurable(): boolean { return this.journalStored || this.pending.size === 0; }
-
-  /** Whether the journal write landed. */
-  private persist(): boolean {
-    const { storage } = this.deps;
-    if (!storage) return this.journalStored = false;
-    try {
-      if (this.pending.size === 0) storage.removeItem(COMPLETION_JOURNAL_KEY);
-      else storage.setItem(COMPLETION_JOURNAL_KEY, JSON.stringify(this.list()));
-      return this.journalStored = true;
-    } catch {
-      return this.journalStored = false;
-    }
-  }
+  isDurable(): boolean { return this.memoryOnly.size === 0; }
 
   /**
    * Record a completion before anything else happens to the timer.
@@ -199,7 +228,15 @@ export class CompletionQueue {
    */
   add(c: PendingCompletion): boolean {
     this.pending.set(c.id, c);
-    return this.persist();
+    this.memoryOnly.add(c.id);
+    if (!this.deps.storage) return false;
+    try {
+      this.deps.storage.setItem(COMPLETION_ENTRY_PREFIX + c.id, JSON.stringify(c));
+      this.memoryOnly.delete(c.id);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -213,30 +250,20 @@ export class CompletionQueue {
     const attempt = (async (): Promise<CompletionOutcome> => {
       const c = this.pending.get(id);
       if (!c) return "duplicate";
-      let inserted: number;
+      let result: TimerSaveResult;
       try {
-        inserted = await this.deps.save(completionRows(c));
+        result = await this.deps.save(completionRows(c), c);
       } catch {
         return "failed";
       }
-      if (inserted > 0 && c.points > 0) {
-        try {
-          this.deps.award(c.points, c);
-        } catch (error) {
-          // The session is saved; only the points balance could not be
-          // written. A retry would insert nothing and so award nothing, so
-          // there is nothing left to retry.
-          console.warn("Could not award focus points", error);
-        }
+      if (result.inserted > 0) {
+        try { this.deps.onSaved?.(c, result.gemsEarned); }
+        catch (error) { console.warn("Could not report the saved focus session", error); }
       }
-      if (inserted > 0) {
-        try { this.deps.onSaved?.(c); }
-        catch (error) { console.warn("Could not update focus review", error); }
-      }
-      // Same synchronous run as the award: no reload can land between them.
       this.pending.delete(id);
-      this.persist();
-      return inserted > 0 ? "saved" : "duplicate";
+      this.memoryOnly.delete(id);
+      removeSavedEntry(this.deps.storage, id);
+      return result.inserted > 0 ? "saved" : "duplicate";
     })();
 
     this.inflight.set(id, attempt);

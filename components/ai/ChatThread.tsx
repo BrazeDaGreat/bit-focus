@@ -26,6 +26,7 @@ import { saveFailed } from "@/lib/save-error";
 import { DEFAULT_CONTEXT, downloadChat, type PendingCall } from "./chat-shared";
 import { AssistantAvatar, UserMessage, AssistantMessage, ThinkingDots } from "./ChatMessages";
 import { ContextPicker, ModelPicker } from "./ChatControls";
+import { isInterrupted, markInterrupted, streamInterrupted } from "@/lib/ai-recovery";
 
 /** Openers wired to real data, shown on an empty thread. */
 const QUICK_PROMPTS = [
@@ -185,7 +186,15 @@ export function Thread({
       // last assistant message has an output, the thread goes back to the model
       // so it can answer with what the tools returned.
       sendAutomaticallyWhen: shouldAutoContinue,
-      onError: (err) => toast.error(`AI error: ${err.message}`),
+      onFinish: (result) => {
+        const interrupted = streamInterrupted(result);
+        const finalMessages = interrupted ? markInterrupted(result.messages, true) : result.messages;
+        latestMessages.current = finalMessages;
+        if (interrupted) setMessages(finalMessages);
+        if (finalMessages.length) {
+          void saveMessages(chat.id, finalMessages).catch((error) => saveFailed("the conversation", error));
+        }
+      },
       onToolCall: async ({ toolCall }) => {
         // Writes wait for a person. Reads run straight away.
         if (needsConfirmation(toolCall.toolName)) {
@@ -222,6 +231,8 @@ export function Thread({
     });
 
   const busy = status === "submitted" || status === "streaming";
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   // Replies come from a server route, so without a connection nothing can be
   // sent — unless the app itself is running on this machine.
@@ -254,6 +265,14 @@ export function Thread({
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
   }, [messages, chat.id, saveMessages]);
+
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (latestMessages.current.length) {
+      const snapshot = busyRef.current ? markInterrupted(latestMessages.current, true) : latestMessages.current;
+      void saveMessages(chat.id, snapshot).catch((error) => saveFailed("the conversation", error));
+    }
+  }, [chat.id, saveMessages]);
 
   // Name the conversation once the first exchange lands.
   const titledRef = useRef(false);
@@ -300,6 +319,19 @@ export function Thread({
     },
     [sendMessage, configured, offline, attachments, busy, pending.length]
   );
+
+  const retry = useCallback(() => {
+    if (busy || offline || pending.length) return;
+    const current = markInterrupted(messages, false);
+    const last = current.at(-1);
+    setMessages(current);
+    autoContinueRef.current = { messageId: null, count: 0 };
+    if (last?.role === "assistant" && messageText(last).trim()) {
+      sendMessage({ text: "Please continue your previous response." });
+    } else {
+      regenerate();
+    }
+  }, [busy, offline, pending.length, messages, setMessages, sendMessage, regenerate]);
 
   const resolvePending = useCallback(
     async (call: PendingCall, approved: boolean) => {
@@ -436,6 +468,12 @@ export function Thread({
             <div className="flex gap-3">
               <AssistantAvatar />
               <ThinkingDots />
+            </div>
+          )}
+          {isInterrupted(messages) && !busy && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 px-4 py-3 text-sm">
+              <span className="flex-1">The response was interrupted. Any text received is kept here.</span>
+              <Button size="sm" variant="outline" onClick={retry} disabled={offline || pending.length > 0}>Retry response</Button>
             </div>
           )}
         </div>

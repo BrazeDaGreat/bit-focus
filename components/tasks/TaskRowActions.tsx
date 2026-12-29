@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { addDays, nextMonday } from "date-fns";
-import { toast } from "sonner";
 import { taskSaveFailed } from "./task-save-failed";
+import { deleteTask, setTaskDone } from "./task-actions";
 import { useTasks } from "@/hooks/useTasks";
 import { dateInput, taskDeadline, taskDeadlineFields, type Task } from "@/lib/tasks";
 import { DeadlinePicker } from "./TaskPickers";
@@ -17,11 +17,10 @@ const item = "relative flex min-h-9 cursor-default select-none items-center gap-
  * Same controlled dropdown-at-pointer pattern as calendar-menu, with touch support.
  * `brief` keeps only star, open and focus for surfaces outside Projects.
  */
-export function TaskRowActions({ task, children, onOpen, onComplete, onFocus, openLabel = "Open task", brief = false }: {
+export function TaskRowActions({ task, children, onOpen, onFocus, openLabel = "Open task", brief = false }: {
   task: Task;
   children: ReactNode;
   onOpen: () => void;
-  onComplete: () => void;
   onFocus: () => void;
   openLabel?: string;
   brief?: boolean;
@@ -92,7 +91,7 @@ export function TaskRowActions({ task, children, onOpen, onComplete, onFocus, op
             void save({ starredAt: task.starredAt != null ? null : Date.now() });
           }}>{task.starredAt != null ? "Unstar" : "Star"}</Menu.Item>
           <Menu.Item className={item} onSelect={onOpen}>{openLabel}</Menu.Item>
-          {!brief && <Menu.Item className={item} disabled={disabled} onSelect={onComplete}>{task.completedAt ? "Reopen" : "Complete"}</Menu.Item>}
+          {!brief && <Menu.Item className={item} disabled={disabled} onSelect={() => void setTaskDone(task)}>{task.completedAt ? "Reopen" : "Complete"}</Menu.Item>}
           {!task.completedAt && <Menu.Item className={item} disabled={disabled} onSelect={onFocus}>Start focus</Menu.Item>}
           {!brief && <>
           <Menu.Separator className="my-1.5 h-px bg-border" />
@@ -103,11 +102,7 @@ export function TaskRowActions({ task, children, onOpen, onComplete, onFocus, op
           <Menu.Item className={item} disabled={disabled || !task.dueDate} onSelect={() => void save(taskDeadlineFields(task, null))}>Remove deadline</Menu.Item>
           <Menu.Separator className="my-1.5 h-px bg-border" />
           <Menu.Item className={item} disabled={disabled} onSelect={() => openPanel("time")}>Log time…</Menu.Item>
-          <Menu.Item className={`${item} text-destructive`} disabled={disabled} onSelect={() => {
-            void save({ deletedAt: new Date() }).then((saved) => {
-              if (saved) toast("Task deleted", { action: { label: "Undo", onClick: () => void save({ deletedAt: null }) } });
-            });
-          }}>Delete</Menu.Item>
+          <Menu.Item className={`${item} text-destructive`} disabled={disabled} onSelect={() => void deleteTask(task)}>Delete</Menu.Item>
           </>}
         </Menu.Content>
       </Menu.Portal>

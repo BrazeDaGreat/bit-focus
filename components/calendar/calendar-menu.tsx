@@ -14,8 +14,8 @@ import type { Task } from "@/lib/tasks";
 import { dayKey, expandTimeblocks, formatTimeRange, templateFromDay, type TimeblockOccurrence } from "@/lib/timeblocks";
 import { ProjectIcon } from "@/components/tasks/ProjectIcon";
 import { AnchoredPanel } from "./anchored-panel";
-import { editCalendarOccurrence } from "./occurrence-actions";
-import { FIELD, PRIMARY, QUIET, type AnchorRect, type CalendarDisplay, type CalendarEvent, type CalendarFilters, type CalendarView, type ContextTarget, type Point, type ZoomLevel } from "./calendar-shared";
+import { deleteCalendarOccurrence, editCalendarOccurrence } from "./occurrence-actions";
+import { DAY_SHIFT_OPTIONS, FIELD, PRIMARY, QUIET, type AnchorRect, type CalendarDisplay, type CalendarEvent, type CalendarFilters, type CalendarView, type ContextTarget, type Point, type ZoomLevel } from "./calendar-shared";
 
 export interface CalendarMenuTarget {
   target: ContextTarget;
@@ -32,6 +32,7 @@ interface CalendarMenuProps {
   view: CalendarView;
   now: Date;
   canShift: boolean;
+  onShiftPreview: (minutes: number, returnFocus?: HTMLElement | null) => void;
   tasks: Task[];
   tags: { tag: string; color: string }[];
   savedTags: { tag: string; color: string }[];
@@ -111,8 +112,8 @@ export function CalendarMenu(props: CalendarMenuProps) {
   const day = target?.kind === "slot" ? target.day : target?.event.start || props.now;
   const occurrence = target?.kind === "block" ? target.event.occurrence : undefined;
   const dayOccurrences = expandTimeblocks(timeblocks, startOfDay(day), addDays(startOfDay(day), 1)).filter((item) => item.day === dayKey(day));
-  async function run(action: () => Promise<void>, message?: string) {
-    try { await action(); if (message) toast.success(message); } catch (error) { saveFailed("the calendar change", error); }
+  async function run(action: () => Promise<void>) {
+    try { await action(); } catch (error) { saveFailed("the calendar change", error); }
   }
   function openPanel(kind: TemplatePanel["kind"], template?: TimeblockTemplate) {
     setName(template?.name || "");
@@ -138,10 +139,10 @@ export function CalendarMenu(props: CalendarMenuProps) {
     } catch (error) { saveFailed("the template", error); } finally { setBusy(false); }
   }
   function updateBlock(updates: Partial<TimeBlock>) {
-    if (occurrence) void run(() => editCalendarOccurrence(occurrence, updates, occurrence.recurring ? "all" : "this"), occurrence.recurring ? "Series updated" : "Block updated");
+    if (occurrence) void run(() => editCalendarOccurrence(occurrence, updates, occurrence.recurring ? "all" : "this"));
   }
   function deleteBlock(scope: SeriesScope) {
-    if (occurrence) void run(() => useTimeblocks.getState().removeOccurrence(occurrence, scope), scope === "all" ? "Series deleted" : "Block deleted");
+    if (occurrence) void run(() => deleteCalendarOccurrence(occurrence, scope));
   }
   return <>
     <Menu.Root open={!!menu} modal={false} onOpenChange={(open) => { if (!open) props.onClose(); }}>
@@ -229,12 +230,9 @@ export function CalendarMenu(props: CalendarMenuProps) {
               <Item onSelect={() => openPanel("rename", template)}>Rename…</Item>
               <Item destructive onSelect={() => openPanel("delete", template)}>Delete…</Item>
             </Sub>)}</Sub>
-            {isSameDay(day, props.now) && props.canShift && <Sub label="Running late?">{[[15, "+15m"], [30, "+30m"], [60, "+1h"], [-15, "−15m"]].map(([minutes, label]) => <Item
+            {isSameDay(day, props.now) && props.canShift && <Sub label="Running late?">{DAY_SHIFT_OPTIONS.map(([minutes, label]) => <Item
               key={minutes}
-              onSelect={() => void run(async () => {
-                const count = await useTimeblocks.getState().shiftRestOfDay(Number(minutes));
-                toast.success(`${count} blocks shifted ${Number(minutes) < 0 ? "earlier" : "later"}`, { description: `${Math.abs(Number(minutes))} minutes · today only` });
-              })}>
+              onSelect={() => props.onShiftPreview(minutes, menu?.returnFocus)}>
               <span className="font-mono tabular-nums">{label}</span>
             </Item>)}</Sub>}
             <Separator />

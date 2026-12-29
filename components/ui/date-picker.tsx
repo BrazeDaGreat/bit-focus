@@ -63,7 +63,7 @@ export function DatePicker({ id, label, value, onChange, onClear, minimum, maxim
       ) : (
         <PopoverTrigger asChild>
           <Button id={id} type="button" variant="outline"
-            aria-label={`${label}: ${display}`} aria-invalid={invalid} aria-describedby={describedBy}
+            aria-label={`${label}: ${display}`} data-invalid={invalid} aria-describedby={describedBy}
             className={cn("h-10 w-full justify-start gap-2 rounded-lg bg-background font-normal",
               !value && "text-muted-foreground", className)}>
             <CalendarDays aria-hidden="true" className="text-muted-foreground" />

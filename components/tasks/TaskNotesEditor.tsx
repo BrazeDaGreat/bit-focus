@@ -18,6 +18,7 @@ import type { TaskAttachmentsState } from "@/hooks/useAttachments";
 import { cn } from "@/lib/utils";
 import { createTaskNotesDraft } from "@/lib/task-notes-drafts";
 import { saveFailed } from "@/lib/save-error";
+import { SaveStatusIndicator } from "@/components/SaveStatusIndicator";
 import { TaskAttachments } from "./TaskAttachments";
 
 /** Persistent HTML contains the UID only. Object URLs exist solely in the node view. */
@@ -216,12 +217,17 @@ function TaskNotesSession({ task, files, onSave, readOnly = false }: TaskNotesEd
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-medium text-muted-foreground">Notes</h3>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span role="status" aria-live="polite" className={cn(snapshot.status === "error" && "text-destructive")}>
-            {snapshot.status === "saved" ? (disabled ? "Read only" : "Saved")
-              : disabled ? (snapshot.draftStored ? "Unsaved draft kept on this device" : "Unsaved changes in this editor")
-                : snapshot.status === "error" ? (snapshot.draftStored ? "Could not save. Draft kept on this device." : "Could not save. Keep this editor open.")
-                  : snapshot.status === "saving" ? "Saving…" : "Unsaved changes"}
-          </span>
+          {disabled ? (
+            <span role="status">
+              {snapshot.status === "saved" ? "Read only"
+                : snapshot.draftStored ? "Unsaved draft kept on this device" : "Unsaved changes in this editor"}
+            </span>
+          ) : (
+            <SaveStatusIndicator status={snapshot.status === "pending" ? "saving" : snapshot.status}
+              detail={snapshot.status === "error"
+                ? snapshot.draftStored ? "Draft kept on this device." : "Keep this editor open to retain your changes."
+                : undefined} />
+          )}
           {snapshot.status === "error" && !disabled && <button type="button" onClick={() => { void draft.flush(); }}
             className="rounded-lg px-2 py-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Retry save</button>}
         </div>

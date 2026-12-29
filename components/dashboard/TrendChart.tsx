@@ -1,5 +1,7 @@
 "use client";
 
+import { format, parseISO } from "date-fns";
+import { chartCursor, chartTooltipStyle } from "@/lib/statistics";
 import type { JSX } from "react";
 import {
   BarChart,
@@ -56,14 +58,10 @@ export default function TrendChart({ data, average, bestDate }: TrendChartProps)
           ticks={ticks} domain={[0, ticks[ticks.length - 1]]} tickFormatter={tickLabel}
         />
         <Tooltip
-          cursor={{ fill: "var(--muted)", opacity: 0.5 }}
-          contentStyle={{
-            fontSize: 12,
-            backgroundColor: "var(--card)",
-            border: "1px solid var(--border)",
-            borderRadius: 12,
-          }}
+          cursor={chartCursor}
+          contentStyle={chartTooltipStyle}
           labelStyle={{ color: "var(--muted-foreground)" }}
+          labelFormatter={(label) => format(parseISO(String(label)), "EEE, MMM d, yyyy")}
           itemStyle={{ color: "var(--foreground)" }}
           formatter={(_, __, item) => [item.payload.duration, "Focus"]}
         />

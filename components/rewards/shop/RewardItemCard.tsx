@@ -15,7 +15,7 @@ export function availableAgain(at: Date) {
   return `Available again ${isTomorrow(at) ? "tomorrow" : format(at, "EEE")}`;
 }
 
-export function RewardItemCard({ item, items, ledger, categories, discount, balance, rate, debtCap, now, busy, onEdit, onRedeem }: {
+export function RewardItemCard({ item, items, ledger, categories, discount, balance, rate, tag, debtCap, now, busy, onEdit, onRedeem }: {
   item: RewardItem;
   items: RewardItem[];
   ledger: RewardTransaction[];
@@ -23,6 +23,7 @@ export function RewardItemCard({ item, items, ledger, categories, discount, bala
   discount: number;
   balance: number;
   rate: number;
+  tag?: string;
   debtCap: number;
   now: Date;
   busy: boolean;
@@ -82,7 +83,7 @@ export function RewardItemCard({ item, items, ledger, categories, discount, bala
       </div>
       <div className="mt-auto pt-5">
         <div className="flex flex-wrap items-baseline gap-2"><Gems amount={price.final} className="text-xl font-semibold tracking-tight" />{(price.stepped !== price.base || price.final !== price.stepped) && <s className="text-xs text-muted-foreground"><Gems amount={price.base} /></s>}</div>
-        <p className="mt-1 text-xs text-muted-foreground">{rate > 0 ? <>≈ <span className="font-mono tabular-nums">{formatFocusTime(focusMinutesFor(price.final, rate))}</span> of focus</> : "Set an earn rate to see focus time."}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{rate > 0 ? <>≈ <span className="font-mono tabular-nums">{formatFocusTime(focusMinutesFor(price.final, rate))}</span> of focus at {rate} {rate === 1 ? "gem" : "gems"}/hour for {tag ? `#${tag}` : "untagged focus"} (before loan repayments)</> : <>No gems earned for {tag ? `#${tag}` : "untagged focus"} at the current rate (0 gems/hour).</>}</p>
         {!affordable && <div className="mt-3 space-y-1.5">
           <div role="progressbar" aria-label={`Progress toward ${item.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressToward(price.final, balance, debtCap) * 100)} className="h-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${progressToward(price.final, balance, debtCap) * 100}%` }} /></div>
           <p className="text-xs text-muted-foreground"><Gems amount={missing} /> to go{rate > 0 && <> · ≈ <span className="font-mono tabular-nums">{formatFocusTime(focusMinutesFor(missing, rate))}</span> focus</>}</p>

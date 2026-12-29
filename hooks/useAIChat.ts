@@ -12,6 +12,7 @@ Prioritize helping the user track focus sessions, analyze breakdowns, and manage
 Provide concise, actionable advice without conversational filler, using markdown for readability.`;
 
 const CACHED_MODELS_KEY = "bitfocus.ai.cached_models";
+const messageWrites = new Map<string, Promise<void>>();
 
 function loadInitialCachedModels(): AIModel[] {
   if (typeof window === "undefined") return FALLBACK_MODELS;
@@ -185,12 +186,19 @@ export const useAIChat = create<AIChatState>((set, get) => {
     saveMessages: async (chatId, messages) => {
       const serialized = JSON.stringify(messages);
       const now = new Date();
-      await db.aiChats.update(chatId, { messages: serialized, updatedAt: now });
-      set((state) => ({
-        chats: state.chats.map((c) =>
-          c.id === chatId ? { ...c, messages: serialized, updatedAt: now } : c
-        ),
-      }));
+      const previous = messageWrites.get(chatId) ?? Promise.resolve();
+      const write = previous.catch(() => {}).then(async () => {
+        const updated = await db.aiChats.update(chatId, { messages: serialized, updatedAt: now });
+        if (updated) set((state) => ({
+          chats: state.chats.map((c) =>
+            c.id === chatId ? { ...c, messages: serialized, updatedAt: now } : c
+          ),
+        }));
+      });
+      messageWrites.set(chatId, write);
+      try { await write; } finally {
+        if (messageWrites.get(chatId) === write) messageWrites.delete(chatId);
+      }
     },
 
     loadMessages: async (chatId) => {
