@@ -19,6 +19,7 @@ async function seedWorkspace(page: Page, withAI = false) {
           savedTags: [
             { t: "Work", c: "#4684e8" },
             { t: "Personal", c: "#bc63cf" },
+            { t: "Lumunate", c: "#35a875" },
           ],
         },
         version: 0,
@@ -195,7 +196,7 @@ test("brain dump reviews, edits and saves only selected tasks in the current pro
   await expect(dialog.getByLabel("Brain dump text")).toHaveValue(source);
   await dialog.getByLabel("Brain dump text").press("Control+Enter");
   await expect(dialog.getByLabel("Task 1 notes")).toHaveValue("Include VAT");
-  expect(requests[1]).toEqual({ baseUrl: "https://example.com/v1", apiKey: "test", modelId: "test-model", text: source, today: expect.any(String), availableTags: ["Work", "Personal"] });
+  expect(requests[1]).toEqual({ baseUrl: "https://example.com/v1", apiKey: "test", modelId: "test-model", text: source, today: expect.any(String), availableTags: ["Work", "Personal", "Lumunate"] });
   await dialog.getByLabel("Task 1 title").fill("Send revised quote");
   await dialog.getByLabel("Task 1 notes").fill("<header> & VAT");
   await dialog.getByRole("button", { name: "Task 1 tags: Work", exact: true }).click();
@@ -246,6 +247,41 @@ test("brain dump reviews, edits and saves only selected tasks in the current pro
   const tags = page.getByRole("group", { name: "Task tags" });
   await expect(tags.getByRole("button", { name: "Personal", pressed: true })).toBeVisible();
   await expect(tags.getByRole("button", { name: "Work", pressed: false })).toBeVisible();
+});
+
+test("brain dump applies a saved heading tag to every draft and respects review edits", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "pastel-green-dark"));
+  await page.route("**/api/models", route => route.fulfill({ json: { models: [] } }));
+  await page.route("**/api/task-drafts", route => route.fulfill({ json: { tasks: [
+    { title: "Task A", project: "Lumunate", tags: [] },
+    { title: "Task B", project: "Lumunate (All due today)" },
+    { title: "Task C" },
+  ] } }));
+  await seedWorkspace(page, true);
+  const title = page.getByLabel("New task title");
+  const runway = page.getByRole("region", { name: "Deadline runway" });
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())!.y).toBeLessThan((await runway.boundingBox())!.y);
+  await page.screenshot({ path: testInfo.outputPath("projects.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Brain dump" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Brain dump text").fill("Lumunate (All due today):\n- Task A\n- Task B\n- Task C");
+  await dialog.getByRole("button", { name: "Draft tasks" }).click();
+  await expect(dialog.getByLabel("Task project")).toHaveText("Lumunate");
+  await expect(dialog.getByRole("button", { name: /^Task \d tags: Lumunate$/ })).toHaveCount(3);
+  await dialog.getByRole("button", { name: "Task 3 tags: Lumunate" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Lumunate", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "Add 3 tasks" }).click();
+  await expect(dialog).toBeHidden();
+  await page.goto("/projects?project=3");
+  const today = page.getByRole("region", { name: "Today", exact: true });
+  for (const name of ["Open Task A", "Open Task B"]) {
+    await expect(today.getByRole("button", { name, exact: true })).toContainText("Lumunate");
+  }
+  const edited = today.getByRole("button", { name: "Open Task C", exact: true });
+  await expect(edited).toBeVisible();
+  await expect(edited).not.toContainText("Lumunate");
 });
 
 test("brain dump saves project headings, shorthand deadlines and estimates in one batch", async ({ page }) => {
@@ -331,6 +367,33 @@ test("phone brain dump keeps the action visible for dozens of tasks", async ({ p
   await page.screenshot({ path: "test-results/brain-dump-mobile.png", animations: "disabled" });
   await save.click();
   await expect(page.getByRole("button", { name: "Open Write section 35", exact: true })).toBeVisible();
+});
+
+test("project checkboxes preview completion on hover and keep a tick until reopened", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "pastel-green-dark"));
+  await seedWorkspace(page);
+  const complete = page.getByRole("button", { name: "Complete Review copy", exact: true });
+  const fill = () => complete.evaluate((button) => getComputedStyle(button).backgroundColor);
+  const empty = await fill();
+  await page.getByRole("button", { name: "Open Review copy", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(complete).toBeFocused();
+  await expect.poll(fill).not.toBe(empty);
+  await page.keyboard.press("Tab");
+  await expect.poll(fill).toBe(empty);
+  await complete.hover();
+  await expect.poll(fill).not.toBe(empty);
+  await expect(complete.locator("svg")).toHaveCSS("opacity", "0");
+  await complete.click();
+  await page.getByRole("button", { name: /^Completed/ }).click();
+  const reopen = page.getByRole("button", { name: "Reopen Review copy", exact: true });
+  await expect(reopen).toHaveAttribute("aria-pressed", "true");
+  await expect(reopen.locator("svg")).toHaveCSS("opacity", "1");
+  await page.getByRole("button", { name: "Complete Existing issue", exact: true }).hover();
+  await page.screenshot({ path: testInfo.outputPath("task-checkboxes.png"), animations: "disabled" });
+  await reopen.click();
+  await expect(complete).toHaveAttribute("aria-pressed", "false");
+  await expect(complete.locator("svg")).toHaveCSS("opacity", "0");
 });
 
 test("desktop task flow, migration, focus, calendar, and weekly review", async ({

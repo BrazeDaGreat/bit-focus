@@ -37,7 +37,7 @@ async function seedCalendar(page: Page, mode: "standard" | "pomodoro", blockTitl
   await expect(page.locator(".calendar-session-full .rbc-event-content")).toContainText("3:00");
 }
 
-test("the top-bar timer keeps its width and right-aligned controls when a short block starts", async ({ page }) => {
+test("the top-bar timer only makes room for a block when active and keeps its controls in place", async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 11, 29, 11) });
   await seedCalendar(page, "standard", "Work");
   await page.getByRole("button", { name: "Start timer", exact: true }).click();
@@ -47,17 +47,21 @@ test("the top-bar timer keeps its width and right-aligned controls when a short 
   const pill = options.locator("..");
   const layout = () => options.evaluate((button) => {
     const bounds = button.parentElement!.getBoundingClientRect();
-    return { width: bounds.width, endGap: bounds.right - button.getBoundingClientRect().right };
+    return { width: bounds.width, right: bounds.right, endGap: bounds.right - button.getBoundingClientRect().right };
   });
   const block = pill.getByTitle(/^Work · \d+m left$/);
   await expect(block).toBeHidden();
   const before = await layout();
-  expect(before.width).toBeGreaterThanOrEqual(224);
+  expect(before.width).toBeLessThan(160);
   expect(before.endGap).toBeLessThan(12);
 
   await page.clock.fastForward("02:12:00");
   await expect(block).toBeVisible();
-  expect(await layout()).toEqual(before);
+  const during = await layout();
+  expect(during.width).toBeGreaterThan(before.width);
+  expect(during.right).toBe(before.right);
+  expect(during.endGap).toBe(before.endGap);
+  await expect(pill.getByRole("timer")).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
 });
 
 for (const mode of ["standard", "pomodoro"] as const) {

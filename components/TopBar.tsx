@@ -111,7 +111,7 @@ export default function TopBar(): JSX.Element {
 
           {/* A dedicated command shelf prevents tools competing with the title. */}
           <div className="flex shrink-0 items-center md:col-span-2 md:row-start-2 md:h-12 md:min-w-0 md:gap-2 md:rounded-2xl md:bg-muted/70 md:p-1 md:ring-1 md:ring-border/40 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:h-10 lg:bg-transparent lg:p-0 lg:ring-0">
-            <MiniTimer className="hidden h-10 w-fit max-w-40 flex-none border-0 bg-background shadow-sm ring-1 ring-border/70 [&_button]:size-9 [&_button]:touch-manipulation [&_button]:transition-transform [&_button:active]:scale-95 motion-reduce:[&_button]:transition-none md:flex lg:h-9 lg:max-w-none lg:border lg:shadow-none lg:ring-0 lg:[&_button]:size-7" />
+            <MiniTimer className="hidden h-10 w-fit flex-none border-0 bg-background shadow-sm ring-1 ring-border/70 [&_button]:size-9 [&_button]:touch-manipulation [&_button]:transition-transform [&_button:active]:scale-95 motion-reduce:[&_button]:transition-none md:flex lg:h-9 lg:border lg:shadow-none lg:ring-0 lg:[&_button]:size-7" />
 
             <div className="ml-auto flex shrink-0 items-center gap-0.5 text-muted-foreground md:text-foreground [&_button]:size-10 [&_button]:touch-manipulation [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0 [&_button]:shadow-none [&_button]:transition-[background-color,color,transform] [&_button:active]:scale-95 [&_button:hover]:bg-muted md:rounded-xl md:bg-background md:p-0.5 md:shadow-sm md:ring-1 md:ring-border/70 md:[&_button]:rounded-[0.625rem] lg:bg-muted/60 lg:shadow-none lg:ring-0 lg:[&_button]:size-8 motion-reduce:[&_button]:transition-none">
               <SyncChip />

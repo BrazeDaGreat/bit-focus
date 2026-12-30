@@ -50,8 +50,8 @@ function SubtaskRow({ task, disabled, onOpen }: { task: Task; disabled: boolean;
     <div className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-muted/50">
       <button type="button" role="checkbox" aria-checked={done} aria-label={task.completedAt ? `Reopen ${task.title}` : `Complete ${task.title}`}
         disabled={disabled} aria-disabled={completing} onClick={() => void setTaskDone(task)}
-        className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          done ? "bg-primary text-primary-foreground ring-primary" : "ring-muted-foreground/40 hover:ring-primary")}>
+        className={cn("grid size-4 shrink-0 place-items-center rounded-full ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors motion-safe:duration-150",
+          done ? "bg-primary text-primary-foreground ring-primary" : "ring-muted-foreground/40 enabled:hover:ring-primary enabled:hover:bg-primary/20 enabled:focus-visible:bg-primary/20")}>
         <TaskCompletionCheck checked={done} className="size-3" />
       </button>
       <button type="button" onClick={() => onOpen(task)} className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

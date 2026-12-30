@@ -60,7 +60,6 @@ export function TaskRow({
       className={cn(
         "group flex min-w-0 items-start gap-3 rounded-lg px-2 py-3 transition-colors md:gap-2.5 md:py-2.5 duration-150 hover:bg-muted/50",
         selected && "bg-primary/12",
-        task.completedAt && "opacity-60",
       )}
     >
       {subtaskProgress && (
@@ -92,18 +91,22 @@ export function TaskRow({
           done
             ? "border-primary bg-primary text-primary-foreground"
             : task.priority === 3
-              ? "border-destructive"
-              : task.priority === 2
-                ? "border-primary/60"
-                : "border-muted-foreground/40",
+              ? "border-destructive enabled:hover:bg-destructive/20 enabled:focus-visible:bg-destructive/20"
+              : [
+                  task.priority === 2 ? "border-primary/60" : "border-muted-foreground/40",
+                  "enabled:hover:border-primary enabled:hover:bg-primary/20 enabled:focus-visible:border-primary enabled:focus-visible:bg-primary/20",
+                ],
         )}
       >
-        <TaskCompletionCheck checked={done} className="size-3" />
+        <TaskCompletionCheck checked={done} className="size-4" />
       </button>
       <button
         onClick={onSelect}
         aria-label={`Open ${task.title}`}
-        className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary rounded-lg"
+        className={cn(
+          "min-w-0 flex-1 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-primary",
+          task.completedAt && "opacity-60",
+        )}
       >
         <span
           className={cn(

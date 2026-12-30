@@ -7,7 +7,7 @@ const CHANGELOG = `
 - The timer fades between focus, pause and break states while keeping the controls in place. The end button reads “Discard session” until you’ve focused for one minute, then “End & save”.
 - After a session saves, one summary shows your focus time, linked task, tag and gems credited. Routine updates and backup reminders wait until focus ends, even while paused.
 - Added 38 ambient sounds for a total of 56. Search for rain, wind, a quiet library or a purring cat. Selected sounds stay at the top with their names and volume controls. Sounds fade in and out when you toggle them or pause and resume the mix.
-- Completing a task checks it off, strikes through the title and gently closes the row. Undo a completion or deletion on desktop, tablet or phone, including inside task details.
+- In Projects, task checkboxes fill lightly on hover or keyboard focus. Completing a task shows a tick, strikes through the title and gently closes the row. Undo a completion or deletion on desktop, tablet or phone, including inside task details.
 - Brain dump highlights invalid fields and lets you jump to the first issue. Drafts that match an existing task title show the project and ask before adding another copy.
 - Undo calendar moves, resizes, edits and deletions, including changes to repeating blocks. Dragging or resizing shows the proposed times and duration. Overlaps are highlighted and still allowed.
 - “Running late?” shows which blocks will move, their new times and any conflicts before you shift the day.
@@ -18,11 +18,13 @@ const CHANGELOG = `
 - Week in review highlights the largest increases and decreases in focus time by tag compared with the previous seven days. Charts share date formatting, hover feedback and range controls.
 - The command palette suggests recent pages and frequently used actions. Open dialogs keep shortcuts local and return keyboard focus to the opener when possible.
 - Phone drawers have a close button, clearer touch feedback and room for the keyboard. Drag the header to dismiss while scrolling the list or editing fields safely. Loading placeholders better match the timer, tasks, Notes and AI chat.
+- Projects puts a distinct quick-add field directly below the project title. Search stays visible, and the Filters button shows how many filters are active.
 - Added saved tag suggestions to Brain dump. Add or remove tags on each draft in Review tasks before saving.
+- Brain dump applies a matching saved tag to every task under a project heading. A heading like “Studio (All due today)” also sets the shared deadline unless a task has its own date.
 - Fixed: Pending focus sessions from different tabs no longer overwrite each other, and recovery data from the previous beta remains supported.
 - Fixed: Focus sessions, gems, and loan repayments save together, so a failed save can be retried without losing a session or crediting it twice.
 - Improved: Timer recovery handles damaged settings, invalid timestamps, and stale timer ticks more safely.
-- Fixed: The top-bar mini timer keeps its controls right-aligned and reserves space for calendar block labels to reduce layout shifts.
+- The top-bar mini timer fits the clock and controls, making extra room for a calendar block label only while the block is active.
 - Fixed: Cache failures no longer prevent access when the network is available, and tablet Stats is available offline.
 - Technical: Updated regression checks for Notes, Calendar, Tasks, and tablet navigation. Added a release verification command and an LTS readiness checklist. Upgrade, live sync, real-device, Firefox, Safari, and full-day stability checks remain outstanding.
 

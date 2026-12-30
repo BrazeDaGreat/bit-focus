@@ -125,7 +125,7 @@ export function TaskBrainDump({ open, initialText, initialProjectId, projects, o
         return;
       }
       if (!response.ok) throw new Error();
-      const { tasks } = draftBatchFor(today, availableTags).parse(data);
+      const { tasks } = draftBatchFor(today, availableTags, text).parse(data);
       if (!tasks.length) {
         setError("No actions found. Add what you need to do and try again.");
         return;

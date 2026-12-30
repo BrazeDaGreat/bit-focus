@@ -248,7 +248,7 @@ export default function MiniTimer({
   return (
     <div
       className={cn(
-        "flex h-8 items-center gap-1.5 rounded-full border bg-card pl-2 pr-0.5 sm:gap-2 sm:pl-2.5 sm:pr-1 lg:min-w-56",
+        "flex h-8 items-center gap-1.5 rounded-full border bg-card pl-2 pr-0.5 sm:pl-2.5 sm:pr-1",
         className
       )}
     >
@@ -266,15 +266,15 @@ export default function MiniTimer({
       />
 
       {/* Time */}
-      <div className="min-w-0 flex-1 leading-tight">
+      <div className="min-w-0 leading-tight">
         <span
           role="timer"
           aria-live="off"
-          className="block min-w-[3.2rem] font-mono text-sm font-semibold leading-none tracking-tight tabular-nums"
+          className="block whitespace-nowrap font-mono text-sm font-semibold leading-none tracking-tight tabular-nums"
         >
           <Clock />
         </span>
-        <BlockTimerLine className="mt-0.5 max-w-28 text-[10px] leading-none lg:max-w-40" />
+        <BlockTimerLine className="mt-0.5 w-28 text-[10px] leading-none" />
       </div>
 
       {/* Start / Pause */}

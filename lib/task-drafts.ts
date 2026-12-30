@@ -26,29 +26,58 @@ function resolveDay(value: unknown, today: string) {
   return day;
 }
 
+function readHeading(label: string, today: string) {
+  const name = label.replace(/:\s*$/, "").trim();
+  const due = name.match(/\s+\((?:all\s+)?due\s+(today|tomorrow|tmr|tmrw)\)$/i);
+  return {
+    project: due ? name.slice(0, due.index).trim() : name,
+    day: due ? String(resolveDay(due[1], today)) : "",
+  };
+}
+
 // The model can supply project and tag names, never local ids or other store fields.
-export function draftBatchFor(today: string, availableTags: readonly string[] = []) {
+export function draftBatchFor(today: string, availableTags: readonly string[] = [], text = "") {
   const savedTags = new Set(availableTags);
   const tagsByKey = new Map<string, string | null>();
   for (const tag of savedTags) {
     const key = nameKey(tag);
     tagsByKey.set(key, tagsByKey.has(key) ? null : tag);
   }
+  const savedTag = (name: string) => savedTags.has(name) ? name : tagsByKey.get(nameKey(name));
+  const lines = text.trim().split(/\r?\n/);
+  const headings = new Map<string, ReturnType<typeof readHeading> | null>();
+  for (const line of lines) {
+    if (!line.trimEnd().endsWith(":")) continue;
+    const heading = readHeading(line, today);
+    const key = nameKey(heading.project);
+    // Repeated headings may specify different deadlines for the same project.
+    headings.set(key, headings.has(key) ? null : heading);
+  }
+  // A missing project is recoverable only when one heading covers the entire list.
+  const first = headings.size === 1 && lines[0].trimEnd().endsWith(":")
+    ? headings.get(nameKey(readHeading(lines[0], today).project)) : null;
+  const defaultProject = first && savedTag(first.project) ? first.project : "";
   const draft = z.object({
-    project: z.string().trim().max(300).nullish().transform((value) => value?.replace(/:\s*$/, "").trim() ?? ""),
+    project: z.string().trim().max(300).nullish(),
     estimateMinutes: z.number().int().nonnegative().safe().nullish().transform((value) => value ?? 0),
     title: z.string().trim().min(1).max(300).transform((value) => value.replace(/\s+/g, " ")),
     notes: z.string().trim().max(6000).nullish().transform((value) => value ?? ""),
-    tags: z.array(z.string()).nullish().transform((value) => {
-      const tags = new Set<string>();
-      for (const name of value ?? []) {
-        const tag = savedTags.has(name) ? name : tagsByKey.get(nameKey(name));
-        if (tag) tags.add(tag);
-      }
-      return [...tags];
-    }),
+    tags: z.array(z.string()).nullish(),
     day: z.preprocess((value) => resolveDay(value, today), localDay.or(z.literal("")).nullish()).transform((value) => value || ""),
     time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).nullish().transform((value) => value || ""),
+  }).transform((task) => {
+    const label = readHeading(task.project || defaultProject, today);
+    const heading = headings.get(nameKey(label.project));
+    const project = heading?.project ?? label.project;
+    const tags = new Set<string>();
+    for (const name of [...(task.tags ?? []), project]) {
+      const tag = savedTag(name);
+      if (tag) tags.add(tag);
+    }
+    return {
+      ...task, project, tags: [...tags],
+      day: task.day || label.day || heading?.day || "",
+    };
   }).refine((task) => !task.time || !!task.day);
   return z.object({ tasks: z.array(draft).max(100) });
 }
