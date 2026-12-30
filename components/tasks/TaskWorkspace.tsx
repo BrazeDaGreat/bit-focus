@@ -307,7 +307,7 @@ export function TaskWorkspace({
             Phones have a screen of their own: components/mobile/MobileTasks. */}
         <main className="min-w-0 flex-1 lg:rounded-2xl lg:border lg:bg-card lg:p-5 lg:shadow-xs">
           {!tasksFailed && !projectsFailed && <ProjectChips {...navigationProps} />}
-          <header className="mb-5 flex items-start gap-3 lg:mb-6">
+          <header className="mb-4 flex items-start gap-3">
             {project ? (
               <ProjectIconPicker
                 className="size-10 lg:size-12"
@@ -423,36 +423,32 @@ export function TaskWorkspace({
             </div>
           ) : (
             <>
-              <DeadlineRunway tasks={inScope} onOpenTask={openTask} />
               {!archived && (
                 <form
                   onSubmit={addQuickTask}
-                  className="mb-6 rounded-xl bg-muted/60 p-1 focus-within:ring-2 focus-within:ring-primary/40"
+                  className="mb-5 @container"
                 >
-                  <div className="flex min-w-0 items-center gap-1 pl-2">
-                    <Plus
-                      className="size-4 shrink-0 text-muted-foreground"
-                      aria-hidden
-                    />
-                    <input
-                      ref={inputRef}
-                      aria-label="New task title"
-                      placeholder={
-                        project
-                          ? `Add to ${project.title}…`
-                          : "Add a task — try “Essay by Fri 5pm #uni”"
-                      }
-                      value={quickTitle}
-                      onChange={(e) => setQuickTitle(e.target.value)}
-                      className="h-11 min-w-0 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground md:h-10 md:text-sm"
-                    />
-                    <TaskSyntaxHelp
-                      onInsert={(example) => {
-                        setQuickTitle(example);
-                        setIgnore([]);
-                        requestAnimationFrame(() => inputRef.current?.focus());
-                      }}
-                    />
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                    <div className="flex h-11 min-w-0 flex-1 basis-full items-center rounded-xl border border-primary/45 bg-background pr-1 transition-colors hover:border-primary/70 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25 @md:basis-0 tablet:h-12">
+                      <label className="flex h-full min-w-0 flex-1 cursor-text items-center gap-2 pl-3">
+                        <Plus className="size-4 shrink-0 text-primary" aria-hidden />
+                        <input
+                          ref={inputRef}
+                          aria-label="New task title"
+                          placeholder={project ? `Add to ${project.title}…` : "Add a task…"}
+                          value={quickTitle}
+                          onChange={(e) => setQuickTitle(e.target.value)}
+                          className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground tablet:text-base"
+                        />
+                      </label>
+                      <TaskSyntaxHelp
+                        onInsert={(example) => {
+                          setQuickTitle(example);
+                          setIgnore([]);
+                          requestAnimationFrame(() => inputRef.current?.focus());
+                        }}
+                      />
+                    </div>
                     {aiEnabled && (
                       <button
                         type="button"
@@ -462,23 +458,22 @@ export function TaskWorkspace({
                         title="Turn a brain dump into tasks with AI"
                         disabled={adding}
                         onClick={() => setDumpOpen(true)}
-                        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                        className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-muted/60 px-3 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary tablet:h-12 tablet:text-base"
                       >
                         <Sparkles className="size-4" aria-hidden />
-                        <span className="sm:hidden">AI</span>
-                        <span className="hidden sm:inline">Brain dump</span>
+                        Brain dump
                       </button>
                     )}
                     <button
                       type="submit"
                       disabled={!parsed.title.trim() || adding}
-                      className="h-9 shrink-0 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50"
+                      className="h-11 shrink-0 rounded-lg bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50 tablet:h-12 tablet:text-base"
                     >
                       Add
                     </button>
                   </div>
                   {parsed.tokens.length > 0 && (
-                    <div className="px-2 pb-2 pt-1">
+                    <div className="pt-2">
                       <ParsePreview
                         tokens={parsed.tokens}
                         onIgnore={(key) =>
@@ -491,6 +486,7 @@ export function TaskWorkspace({
                   )}
                 </form>
               )}
+              <DeadlineRunway tasks={inScope} onOpenTask={openTask} />
               <TaskFilters tasks={inScope} value={filters} onChange={setFilters} />
               {filtering && (
                 <p role="status" className="mb-3 text-xs text-muted-foreground">

@@ -43,6 +43,38 @@ test("project headings group repeated names, handle missing or ambiguous matches
   assert.equal(draftBatchFor("2026-02-01").parse({ tasks: [{ title: "Pay", day: "31st" }] }).tasks[0].day, "2026-03-31");
 });
 
+test("a saved heading tag and shared deadline survive omitted model fields and revalidation", () => {
+  const text = "Lumunate (All due today):\n- Task A\n- Task B\n- Task C";
+  const schema = draftBatchFor(input.today, ["Lumunate"], text);
+  const batch = schema.parse({ tasks: [
+    { title: "Task A", project: "lumunate", tags: [] },
+    { title: "Task B", project: "Lumunate (All due today):", tags: ["LUMUNATE", "unknown"] },
+    { title: "Task C" },
+  ] });
+  for (const task of batch.tasks) {
+    assert.equal(task.project, "Lumunate");
+    assert.deepEqual(task.tags, ["Lumunate"]);
+    assert.equal(task.day, input.today);
+  }
+  assert.deepEqual(schema.parse(batch), batch);
+});
+
+test("heading defaults respect task overrides, tag ambiguity and section boundaries", () => {
+  const text = "Call Sam\nLumunate (all due today):\n- Send quote tomorrow\nOffice (UK):\n- Pay rent\nWork:\n- Review";
+  const { tasks } = draftBatchFor(input.today, ["Lumunate", "Finance", "Work", "WORK"], text).parse({ tasks: [
+    { title: "Call Sam" },
+    { title: "Send quote", project: "Lumunate", tags: ["Finance"], day: "tomorrow" },
+    { title: "Pay rent", project: "Office (UK)" },
+    { title: "Review", project: "work" },
+  ] });
+  assert.deepEqual(tasks.map(({ project, tags, day }) => [project, tags, day]), [
+    ["", [], ""], ["Lumunate", ["Finance", "Lumunate"], "2027-01-01"],
+    ["Office (UK)", [], ""], ["Work", ["Work"], ""],
+  ]);
+  const ambiguous = draftBatchFor(input.today, ["Work", "WORK"], "work:\n- Read");
+  assert.deepEqual(ambiguous.parse({ tasks: [{ title: "Read", project: "work" }] }).tasks[0].tags, []);
+});
+
 test("draft fields preserve literal notes and local deadlines", () => {
   const { tasks } = draftBatch.parse({ tasks: [
     { title: "  Send   quote", notes: "<img src=x> & prices\nCheck VAT", day: "2027-01-01", time: "15:00" },

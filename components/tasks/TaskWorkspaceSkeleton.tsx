@@ -29,27 +29,27 @@ export function TaskWorkspaceSkeleton() {
             />
           ))}
         </div>
-        <div className="mb-5 flex items-center gap-3 lg:mb-6">
+        <div className="mb-4 flex items-center gap-3">
           <Skeleton className="size-10 shrink-0 rounded-xl lg:size-12" />
           <div className="space-y-2">
             <Skeleton className="h-5 w-36" />
             <Skeleton className="h-3 w-44" />
           </div>
         </div>
+        <div className="mb-5 flex gap-2">
+          <Skeleton className="h-11 flex-1 rounded-xl tablet:h-12" />
+          <Skeleton className="h-11 w-16 rounded-lg tablet:h-12" />
+        </div>
+        <div className="mb-2 flex justify-between">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-4 w-20" />
+        </div>
         <div className="mb-5 flex gap-1 rounded-xl bg-muted/60 p-1">
-          {Array.from({ length: 7 }, (_, i) => (
+          {Array.from({ length: 14 }, (_, i) => (
             <Skeleton key={i} className="h-20 min-w-0 flex-1 rounded-lg" />
           ))}
         </div>
-        <Skeleton className="mb-6 hidden h-12 w-full rounded-xl md:block" />
-        <div className="mb-4 space-y-2">
-          <Skeleton className="h-10 w-full rounded-lg" />
-          <div className="flex gap-2">
-            <Skeleton className="h-10 w-24 rounded-lg" />
-            <Skeleton className="h-10 w-32 rounded-lg" />
-            <Skeleton className="h-10 w-28 rounded-lg" />
-          </div>
-        </div>
+        <Skeleton className="mb-4 h-12 w-full rounded-xl tablet:h-13" />
         <Skeleton className="mb-3 h-3 w-24" />
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className="flex items-start gap-3 py-3">

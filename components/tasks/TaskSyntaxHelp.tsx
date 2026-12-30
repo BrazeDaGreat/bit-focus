@@ -8,7 +8,7 @@ export function TaskSyntaxHelp({ onInsert }: { onInsert?: (example: string) => v
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" aria-label="Quick add syntax" title="Quick add syntax" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-background data-[state=open]:shadow-xs">
+        <button type="button" aria-label="Quick add syntax" title="Quick add syntax" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted tablet:size-11">
           <CircleHelp className="size-4" aria-hidden="true" />
         </button>
       </PopoverTrigger>
